@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commandes Groupées CSE</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<!-- ============ CONNEXION ============ -->
+<section id="login" hidden>
+  <div class="brand-pane">
+    <div class="logo"><span class="logo-mark">C</span><span>CSE · Espace salariés</span></div>
+    <div>
+      <h1>Vos avantages CSE, <em>en un seul endroit.</em></h1>
+      <p>Billetterie, chocolats de fin d’année, commandes groupées : commandez chez nos partenaires au tarif CSE et suivez votre subvention.</p>
+    </div>
+  </div>
+  <div class="form-pane">
+    <div class="form-box">
+      <h2>Connexion</h2>
+      <p class="sub">Entrez votre adresse e-mail et votre mot de passe.</p>
+      <div id="login-error" class="error" role="alert" hidden></div>
+      <form id="login-form" autocomplete="off" novalidate>
+        <div class="field">
+          <label for="email">Adresse e-mail</label>
+          <input id="email" type="text" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="prenom.nom@entreprise.fr">
+        </div>
+        <div class="field">
+          <label for="password">Mot de passe</label>
+          <div class="input-wrap">
+            <input id="password" type="password" placeholder="Votre mot de passe" style="padding-right:84px">
+            <button type="button" class="toggle-pw" id="toggle-pw" aria-controls="password">Afficher</button>
+          </div>
+        </div>
+        <button class="btn red block" type="submit" id="login-btn">Se connecter</button>
+      </form>
+      <div class="tests" id="tests-box" hidden>
+        <h3>Comptes de test</h3>
+        <div class="test-list" id="test-list"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ SITE ============ -->
+<section id="app" hidden>
+  <header class="topbar">
+    <div class="topbar-in">
+      <a class="logo" href="#accueil"><span class="logo-mark">C</span><span id="site-name">CSE</span></a>
+      <span class="mode" id="mode"></span>
+      <a class="btn ghost small cartbtn" href="#panier" id="cart-link">Panier <span class="badge" id="cart-count">0</span></a>
+      <div class="user-chip">
+        <span class="avatar" id="avatar"></span>
+        <span class="who"><b id="user-name"></b><span class="role" id="user-role"></span></span>
+      </div>
+      <button class="btn ghost small" id="chpw">Mot de passe</button>
+      <button class="btn ghost small" id="logout">Se déconnecter</button>
+    </div>
+  </header>
+  <nav class="mainnav" aria-label="Navigation principale"><div class="nav-in" id="nav-main"></div></nav>
+  <nav class="adminnav" id="nav-admin-wrap" aria-label="Administration" hidden><div class="nav-in" id="nav-admin"></div></nav>
+  <main id="view"></main>
+  <footer><div class="foot-in" id="foot"></div></footer>
+</section>
+
+<div class="overlay" id="modal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div id="modal-body"></div></div></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

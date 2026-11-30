@@ -1,0 +1,786 @@
+"use strict";
+/* ================= Constantes ================= */
+const CATS=["Billetterie","Gastronomie","Loisirs","Voyages","Sport et bien-être","Culture","Services"];
+const STATUS={pending:"En attente",validated:"Validée",ready:"Prête à retirer",delivered:"Remise",cancelled:"Annulée"};
+const STOCK={ok:"Disponible",indispo:"Indisponible",rupture:"Rupture de stock"};
+const RTYPES=["sortie","sport"];
+const RSTATUS={pending:"En attente",approved:"Acceptée",paid:"Remboursée",refused:"Refusée",cancelled:"Annulée"};
+const RPILL={pending:"pending",approved:"validated",paid:"ready",refused:"cancelled",cancelled:"cancelled"};
+const defSite=()=>({nom:"CSE · Espace salariés",email:"cse@entreprise.test",tel:"01 00 00 00 00",adresse:"Local du CSE, bâtiment A, rez-de-chaussée",permanence:"Mardi et jeudi, de 12h à 14h"});
+const defRules=()=>({sortie:{label:"Sortie",taux:50,plafond:40,annuel:150,actif:true},sport:{label:"Activité sportive",taux:50,plafond:100,annuel:200,actif:true}});
+let TESTS=[],CONFIG={demo:false};
+const eur=new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"});
+const money=n=>eur.format(Math.round(n*100)/100);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const initials=n=>n.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
+const parseD=s=>{const p=String(s).split("-");return new Date(+p[0],+p[1]-1,+p[2]);};
+const fmtDay=s=>s?parseD(s).toLocaleDateString("fr-FR",{day:"numeric",month:"long",year:"numeric"}):"";
+const fmtStamp=iso=>{if(!iso)return "Jamais";try{return new Date(iso).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});}catch(e){return iso;}};
+const todayStr=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");};
+let toastTimer;
+function toast(m){const t=$("toast");t.textContent=m;t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true;},2600);}
+
+/* ================= Stockage local (repli mémoire) ================= */
+const mem={};
+const store={
+  get(k,s){try{return (s?sessionStorage:localStorage).getItem(k);}catch(e){return mem[(s?"s:":"l:")+k]||null;}},
+  set(k,v,s){try{(s?sessionStorage:localStorage).setItem(k,v);}catch(e){mem[(s?"s:":"l:")+k]=v;}},
+  del(k,s){try{(s?sessionStorage:localStorage).removeItem(k);}catch(e){delete mem[(s?"s:":"l:")+k];}}
+};
+
+let db=null,cur=null,pollT=0;
+
+/* ================= Client de l'API ================= */
+async function api(method,url,body){
+  let r;
+  try{r=await fetch(url,{method,headers:{"Content-Type":"application/json","X-CSE":"1"},body:body===undefined?undefined:JSON.stringify(body),credentials:"same-origin"});}
+  catch(e){throw new Error("Connexion au serveur impossible. Réessayez dans un instant.");}
+  let data=null;try{data=await r.json();}catch(e){}
+  if(!r.ok){
+    if(r.status===401&&cur&&url!=="/api/login"){sessionLost();}
+    throw new Error((data&&data.error)||("Erreur "+r.status));
+  }
+  return data;
+}
+async function reload(){
+  const d=await api("GET","/api/bootstrap");
+  const me=d.db.users.find(u=>u.id===d.me);
+  db=d.db;cur=me||cur;
+  return d;
+}
+async function save(method,url,body,okMsg){
+  try{await api(method,url,body);}catch(e){return e.message;}
+  try{await reload();}catch(e){}
+  renderChrome();render();if(okMsg)toast(okMsg);
+  return "";
+}
+async function act(method,url,body,okMsg){const err=await save(method,url,body,okMsg);if(err)toast(err);return !err;}
+function sessionLost(){if(!cur)return;cur=null;closeModal();showLogin();toast("Votre session a expiré. Reconnectez-vous.");}
+function startPolling(){
+  clearInterval(pollT);
+  pollT=setInterval(async()=>{
+    if(!cur||document.hidden||!$("modal").hidden)return;
+    try{const before=JSON.stringify(db);await reload();if(JSON.stringify(db)!==before){renderChrome();refresh();}}catch(e){}
+  },15000);
+}
+
+/* ================= Calculs ================= */
+const totals=lines=>lines.reduce((t,l)=>{t.qte+=l.qte;t.cse+=l.pu*l.qte;t.pub+=l.pup*l.qte;t.sub+=(l.pup-l.pu)*l.qte;return t;},{qte:0,cse:0,pub:0,sub:0});
+const live=()=>db.orders.filter(o=>o.statut!=="cancelled");
+const thisYear=()=>new Date().getFullYear();
+const usedBy=id=>live().filter(o=>o.userId===id&&(o.year==null||o.year===thisYear())).reduce((s,o)=>s+totals(o.lines).sub,0);
+const byId=(arr,id)=>arr.find(x=>x.id===id);
+const userName=id=>{const u=byId(db.users,id);return u?u.nom:"Salarié supprimé";};
+const isAdmin=()=>cur&&cur.role==="admin";
+const itemsOf=pid=>db.items.filter(i=>i.partnerId===pid);
+const stockOf=i=>i.stock||"ok";
+const pill=s=>`<span class="pill ${esc(s)}">${esc(STATUS[s]||s)}</span>`;
+const safeLink=u=>/^https:\/\//.test(u||"")?u:"";
+
+/* ================= Panier ================= */
+let cart=[];
+const cartKey=()=>"cse_cart_"+(cur?cur.id:"x");
+function loadCart(){try{cart=JSON.parse(store.get(cartKey())||"[]");}catch(e){cart=[];}}
+function saveCart(){store.set(cartKey(),JSON.stringify(cart));}
+function cartLines(){
+  const out=[];
+  cart.forEach(c=>{const it=byId(db.items,c.itemId);if(!it||!it.actif||stockOf(it)!=="ok")return;const p=byId(db.partners,it.partnerId);if(!p||!p.actif)return;
+    out.push({itemId:it.id,partnerId:p.id,partner:p.nom,nom:it.nom,qte:c.qte,pu:it.pu,pup:it.pup});});
+  return out;
+}
+const cartCount=()=>cartLines().reduce((s,l)=>s+l.qte,0);
+const cartBlocked=()=>cart.map(c=>byId(db.items,c.itemId)).filter(it=>it&&it.actif&&stockOf(it)!=="ok");
+
+/* ================= Authentification ================= */
+async function authenticate(email,pw){
+  try{await api("POST","/api/login",{email:email.trim(),password:pw});await reload();return{user:cur};}
+  catch(e){return{err:e.message};}
+}
+function showLogin(){
+  clearInterval(pollT);
+  $("app").hidden=true;$("login").hidden=false;$("password").value="";
+  $("login-error").hidden=true;
+}
+function startSession(u,scroll){
+  cur=u;loadCart();
+  $("login").hidden=true;$("app").hidden=false;
+  route(scroll!==false);startPolling();
+}
+async function logout(){try{await api("POST","/api/logout",{});}catch(e){}cur=null;db=null;closeModal();showLogin();}
+
+/* ================= Routage ================= */
+const ui={pcat:"",pq:"",scat:"",sp:"",sq:"",qty:{},oq:"",ost:"",ap:"",rst:""};
+const ROUTES={
+  accueil:{fn:()=>vAccueil()},
+  partenaires:{fn:()=>vPartenaires()},
+  boutique:{fn:()=>vBoutique()},
+  panier:{fn:()=>vPanier(),sal:true},
+  commandes:{fn:()=>vMesCommandes(),sal:true},
+  remboursements:{fn:()=>vRemboursements(),sal:true},
+  actualites:{fn:()=>vActus()},
+  infos:{fn:()=>vInfos()},
+  "admin-bord":{fn:()=>vAdminBord(),admin:true},
+  "admin-commandes":{fn:()=>vAdminCommandes(),admin:true},
+  "admin-remboursements":{fn:()=>vAdminRemboursements(),admin:true},
+  "admin-prestataires":{fn:()=>vAdminPrestataires(),admin:true},
+  "admin-articles":{fn:()=>vAdminArticles(),admin:true},
+  "admin-salaries":{fn:()=>vAdminSalaries(),admin:true},
+  "admin-contenu":{fn:()=>vAdminContenu(),admin:true},
+  "admin-connexions":{fn:()=>vAdminConnexions(),admin:true}
+};
+const NAV=[["accueil","Accueil"],["partenaires","Partenaires"],["boutique","Boutique"],["actualites","Actualités et agenda"],["infos","Infos et contact"]];
+const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"]];
+const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
+let curRoute="accueil";
+function route(scroll){
+  if(!cur)return;
+  let h=location.hash.replace("#","")||"accueil";
+  const r=ROUTES[h];
+  if(!r||(r.admin&&!isAdmin())||(r.sal&&isAdmin()))h="accueil";
+  curRoute=h;renderChrome();render();
+  if(scroll){try{window.scrollTo(0,0);}catch(e){}}
+}
+function go(h){if(location.hash.replace("#","")===h)route(true);else location.hash=h;}
+function render(){
+  const warn="";
+  $("view").innerHTML=warn+ROUTES[curRoute].fn();
+}
+function refresh(){
+  const a=document.activeElement,id=a&&a.id,s=a&&a.selectionStart;
+  render();
+  if(id){const n=$(id);if(n){n.focus();try{n.setSelectionRange(s,s);}catch(e){}}}
+}
+function renderChrome(){
+  const adm=isAdmin();
+  $("site-name").textContent=db.site.nom||"CSE";
+  const mb=$("mode");mb.textContent=CONFIG.demo?"Démonstration":"";mb.hidden=!CONFIG.demo;mb.className="mode";mb.title="Version de démonstration : données d’exemple.";
+  $("avatar").textContent=initials(cur.nom);
+  $("user-name").textContent=cur.nom;
+  $("user-role").textContent=adm?"Administrateur":"Salarié · "+cur.mat;
+  $("cart-link").hidden=adm;
+  $("cart-count").textContent=cartCount();
+  const link=(k,l)=>`<a href="#${k}"${k===curRoute?' aria-current="page"':""}>${esc(l)}</a>`;
+  $("nav-main").innerHTML=NAV.concat(adm?[]:NAV_SAL).map(x=>link(x[0],x[1])).join("");
+  $("nav-admin-wrap").hidden=!adm;
+  $("nav-admin").innerHTML=adm?'<span class="nav-label">Administration</span>'+NAV_ADM.map(x=>link(x[0],x[1])).join(""):"";
+  const s=db.site;
+  $("foot").innerHTML=`<span><b>${esc(s.nom)}</b></span><span>${esc(s.adresse)}</span><span>${esc(s.email)} · ${esc(s.tel)}</span><span>${esc(s.permanence)}</span>`;
+}
+
+/* ================= Blocs communs ================= */
+function budgetBlock(u){
+  const used=usedBy(u.id),cap=u.plafond||0,left=Math.max(0,cap-used),pct=cap?Math.min(100,Math.round(used/cap*100)):0;
+  return `<h3>Budget de subvention</h3><div class="big num">${money(left)}</div>
+    <div class="gauge" role="img" aria-label="${pct} % du budget utilisé"><i style="width:${pct}%"></i></div>
+    <div class="gauge-note"><span>${money(used)} utilisés</span><span>sur ${money(cap)}</span></div>`;
+}
+const kpi=(l,v,n,acc)=>`<div class="kpi${acc?" accent":""}"><div class="l">${esc(l)}</div><div class="v num">${v}</div><div class="n">${n||""}</div></div>`;
+function pCard(p,admin){
+  const n=itemsOf(p.id).filter(i=>i.actif).length;
+  const ct=safeLink(p.contact)?`<a href="${esc(p.contact)}" target="_blank" rel="noopener">Site du prestataire</a>`:(p.contact?esc(p.contact):"");
+  return `<article class="card${p.actif?"":" off"}">
+    <div class="card-top"><span class="mono" aria-hidden="true">${esc(p.nom[0]||"?")}</span><div><h4>${esc(p.nom)}</h4><span class="pill">${esc(p.cat)}</span></div></div>
+    <p class="desc">${esc(p.desc)}</p>
+    ${p.avantage?`<p class="perk">${esc(p.avantage)}</p>`:""}
+    ${p.conditions?`<p class="cond">${esc(p.conditions)}</p>`:""}
+    <div class="push"><span class="cond">${ct}</span>
+    ${n?`<button class="btn small" data-act="offers" data-id="${p.id}">Voir ${n} offre${n>1?"s":""}</button>`:`<span class="pill">Avantage direct</span>`}</div>
+    ${admin?`<div class="push" style="border-top:1px solid var(--line);padding-top:10px"><button class="link-btn" data-act="p-edit" data-id="${p.id}">Modifier</button><button class="link-btn" data-act="p-items" data-id="${p.id}">Gérer les articles</button><button class="link-btn danger" data-act="p-del" data-id="${p.id}">Supprimer</button></div>`:""}
+  </article>`;
+}
+
+/* ================= Vues salarié ================= */
+function vAccueil(){
+  const adm=isAdmin(),first=cur.nom.split(" ")[0];
+  const news=[...db.news].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
+  const ev=db.events.filter(e=>e.date>=todayStr()).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
+  const parts=db.partners.filter(p=>p.actif).slice(0,3);
+  const pending=db.orders.filter(o=>o.statut==="pending").length;
+  const side=adm?`<h3>À traiter</h3><div class="big num">${pending}</div><p class="mute">commande${pending>1?"s":""} en attente · ${db.refunds.filter(r=>r.statut==="pending").length} remboursement(s) à traiter</p>`:budgetBlock(cur);
+  const act=adm?`<a class="btn red" href="#admin-commandes">Gérer les commandes</a><a class="btn ghost-w" href="#admin-prestataires">Ajouter un prestataire</a>`
+    :`<a class="btn red" href="#boutique">Commander</a><a class="btn ghost-w" href="#partenaires">Voir les partenaires</a>`;
+  return `<section class="hero"><div><h1>Bonjour <em>${esc(first)}</em></h1>
+    <p>${adm?"Pilotez les partenaires, les articles et les commandes du CSE depuis un seul endroit.":"Commandez chez nos partenaires au tarif CSE. Votre subvention est calculée automatiquement."}</p>
+    <div class="hero-actions">${act}</div></div><div class="hero-card">${side}</div></section>
+  <div class="tiles">
+    <a class="tile" href="#boutique"><b>Boutique</b><span>Articles à tarif CSE</span></a>
+    <a class="tile" href="#partenaires"><b>Partenaires</b><span>${db.partners.filter(p=>p.actif).length} prestataires</span></a>
+    <a class="tile" href="${adm?"#admin-commandes":"#commandes"}"><b>${adm?"Commandes":"Mes commandes"}</b><span>${adm?"Suivre et valider":"Suivre mes achats"}</span></a>
+    <a class="tile" href="${adm?"#admin-remboursements":"#remboursements"}"><b>Remboursements</b><span>${adm?"Traiter les demandes":"Sorties et activités sportives"}</span></a>
+    <a class="tile" href="#infos"><b>Infos et contact</b><span>FAQ, documents, permanence</span></a>
+  </div>
+  <div class="section-title"><h3>Nos partenaires</h3><a href="#partenaires">Tout voir</a></div>
+  <div class="grid">${parts.map(p=>pCard(p)).join("")}</div>
+  <div class="two-col">
+    <div><div class="section-title"><h3>Actualités</h3><a href="#actualites">Tout voir</a></div>
+      ${news.map(n=>`<div class="news-item"><time>${esc(fmtDay(n.date))}</time><h4>${esc(n.titre)}</h4><p>${esc(n.texte)}</p></div>`).join("")||'<p class="mute">Aucune actualité.</p>'}</div>
+    <div><div class="section-title"><h3>À venir</h3><a href="#actualites">Agenda</a></div>
+      ${ev.map(evHtml).join("")||'<p class="mute">Aucun événement à venir.</p>'}</div>
+  </div>`;
+}
+function evHtml(e){
+  const d=parseD(e.date);
+  return `<div class="event"><div class="date-box"><span>${esc(d.toLocaleDateString("fr-FR",{month:"short"}).replace(".",""))}</span><b>${d.getDate()}</b></div>
+    <div><h4>${esc(e.titre)}</h4><p>${esc(e.lieu)}${e.texte?" · "+esc(e.texte):""}</p></div></div>`;
+}
+function chips(key,list,label){
+  return `<div class="chip-row"><button class="chip" data-act="chip" data-k="${key}" data-v="" aria-pressed="${ui[key]===""}">Tout</button>`+
+    list.map(c=>`<button class="chip" data-act="chip" data-k="${key}" data-v="${esc(c)}" aria-pressed="${ui[key]===c}">${esc(c)}</button>`).join("")+`</div>`;
+}
+function vPartenaires(){
+  const q=ui.pq.toLowerCase();
+  const adm=isAdmin();
+  const list=db.partners.filter(p=>(p.actif||adm)&&(!ui.pcat||p.cat===ui.pcat)&&(!q||(p.nom+" "+p.desc+" "+p.avantage).toLowerCase().includes(q)));
+  const cats=[...new Set(db.partners.filter(p=>p.actif||adm).map(p=>p.cat))];
+  return `<div class="page-head"><div><h2>Nos <span>partenaires</span></h2><p>Billetterie, gastronomie, loisirs : les prestataires qui proposent un tarif CSE.</p></div>
+    ${isAdmin()?'<button class="btn red" data-act="p-add">Ajouter un prestataire</button>':""}</div>
+    <div class="toolbar"><input type="search" id="pq" data-bind="pq" value="${esc(ui.pq)}" placeholder="Rechercher un partenaire" aria-label="Rechercher un partenaire"></div>
+    ${chips("pcat",cats)}
+    ${list.length?`<div class="grid">${list.map(p=>pCard(p,adm)).join("")}</div>`:'<div class="empty">Aucun partenaire ne correspond à votre recherche.</div>'}`;
+}
+function vBoutique(){
+  const adm=isAdmin(),q=ui.sq.toLowerCase();
+  const parts=db.partners.filter(p=>p.actif);
+  const list=db.items.filter(i=>{const p=byId(db.partners,i.partnerId);
+    return p&&(adm||(i.actif&&p.actif))&&(!ui.sp||p.id===ui.sp)&&(!ui.scat||p.cat===ui.scat)&&(!q||(i.nom+" "+p.nom).toLowerCase().includes(q));});
+  const cats=[...new Set(parts.filter(p=>itemsOf(p.id).some(i=>i.actif)).map(p=>p.cat))];
+  const cards=list.map(i=>{
+    const p=byId(db.partners,i.partnerId),q2=ui.qty[i.id]||1,save=i.pup-i.pu;
+    const off=!i.actif||!p.actif,so=stockOf(i)!=="ok";
+    return `<article class="card${off||so?" off":""}"><div class="card-top"><span class="mono" aria-hidden="true">${esc(p.nom[0])}</span><div><span class="cond">${esc(p.nom)}${off?" · "+(i.actif?"prestataire masqué":"retiré de la vente"):""}</span><h4>${esc(i.nom)}</h4>${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}</div></div>
+      <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s><span class="save">−${money(save)}</span></div>
+      <div class="push">${adm?`<button class="btn small" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer de la vente":"Remettre en vente"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button>`:so?`<button class="btn small" disabled>${STOCK[stockOf(i)]}</button>`:`<div class="stepper"><button data-act="qty" data-id="${i.id}" data-d="-1" aria-label="Moins">−</button><span class="num">${q2}</span><button data-act="qty" data-id="${i.id}" data-d="1" aria-label="Plus">+</button></div>
+      <button class="btn red small" data-act="add" data-id="${i.id}">Ajouter au panier</button>`}</div></article>`;}).join("");
+  return `<div class="page-head"><div><h2>La <span>boutique</span></h2><p>Chaque article affiche le prix CSE, le prix public et votre économie.</p></div>
+    ${adm?'<button class="btn red" data-act="i-add">Ajouter un article</button>':'<a class="btn" href="#panier">Voir le panier</a>'}</div>
+    <div class="toolbar"><input type="search" id="sq" data-bind="sq" value="${esc(ui.sq)}" placeholder="Rechercher un article" aria-label="Rechercher un article">
+    <select id="sp" data-bind="sp" aria-label="Filtrer par partenaire"><option value="">Tous les partenaires</option>${parts.map(p=>`<option value="${p.id}"${ui.sp===p.id?" selected":""}>${esc(p.nom)}</option>`).join("")}</select></div>
+    ${chips("scat",cats)}
+    ${list.length?`<div class="grid">${cards}</div>`:'<div class="empty">Aucun article ne correspond à votre recherche.</div>'}`;
+}
+function vPanier(){
+  const lines=cartLines(),t=totals(lines),used=usedBy(cur.id),left=cur.plafond-used,over=t.sub>left+0.001;
+  const bl=cartBlocked(),notice=bl.length?`<div class="error">Certains articles ne peuvent plus être commandés : ${bl.map(i=>esc(i.nom)+" ("+STOCK[stockOf(i)].toLowerCase()+")").join(", ")}. <button class="link-btn danger" data-act="crm-blocked">Les retirer du panier</button></div>`:"";
+  if(!lines.length)return `<div class="page-head"><div><h2>Mon <span>panier</span></h2></div></div>${notice}<div class="empty">Votre panier est vide.<br><br><a class="btn red" href="#boutique">Aller à la boutique</a></div>`;
+  return `<div class="page-head"><div><h2>Mon <span>panier</span></h2><p>Vérifiez vos articles avant de valider la commande.</p></div></div>
+  ${notice}
+  <div class="cart-layout"><div class="table-wrap"><table style="min-width:520px"><thead><tr><th>Article</th><th class="r">Prix CSE</th><th>Quantité</th><th class="r">Total</th><th></th></tr></thead><tbody>
+  ${lines.map(l=>`<tr><td><b>${esc(l.nom)}</b><br><span class="mute">${esc(l.partner)}</span></td><td class="r num">${money(l.pu)}</td>
+    <td><div class="stepper"><button data-act="cdec" data-id="${l.itemId}" aria-label="Moins">−</button><span class="num">${l.qte}</span><button data-act="cinc" data-id="${l.itemId}" aria-label="Plus">+</button></div></td>
+    <td class="r num"><b>${money(l.pu*l.qte)}</b></td><td class="actions"><button class="link-btn danger" data-act="crm" data-id="${l.itemId}">Retirer</button></td></tr>`).join("")}
+  </tbody></table></div>
+  <aside class="summary"><h3>Récapitulatif</h3>
+    <div class="sum-row"><span>Prix public</span><span class="num">${money(t.pub)}</span></div>
+    <div class="sum-row"><span>Subvention CSE</span><span class="num sub-badge">−${money(t.sub)}</span></div>
+    <div class="sum-row total"><span>À payer</span><span class="num">${money(t.cse)}</span></div>
+    <div style="margin-top:16px"><div class="gauge-note"><span>Budget restant</span><span class="num">${money(Math.max(0,left))}</span></div></div>
+    ${over?`<div class="error" style="margin-top:12px">La subvention de cette commande (${money(t.sub)}) dépasse votre budget restant (${money(Math.max(0,left))}). Retirez des articles.</div>`:""}
+    <button class="btn red block" style="margin-top:14px" data-act="checkout"${over?" disabled":""}>Valider la commande</button></aside></div>`;
+}
+function vMesCommandes(){
+  const mine=db.orders.filter(o=>o.userId===cur.id).sort((a,b)=>b.ref.localeCompare(a.ref));
+  return `<div class="page-head"><div><h2>Mes <span>commandes</span></h2><p>Suivez l’état de chaque commande.</p></div></div>
+  <div class="hero-card" style="border:1.5px solid var(--ink);margin-bottom:22px">${budgetBlock(cur)}</div>
+  ${mine.length?mine.map(o=>{const t=totals(o.lines);return `<section class="order"><div class="order-head"><span class="ref">${esc(o.ref)}</span><span class="mute grow">${o.date?esc(fmtStamp(o.date)):"Importée du tableur"}</span>${pill(o.statut)}</div>
+    <table><thead><tr><th>Article</th><th class="r">Qté</th><th class="r">Total CSE</th><th class="r">Subvention</th></tr></thead><tbody>
+    ${o.lines.map(l=>`<tr><td>${esc(l.nom)}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">−${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
+    </tbody></table><div class="order-foot"><span><b class="num">${money(t.cse)}</b> à payer · prix public ${money(t.pub)}</span>
+    ${o.statut==="pending"?`<button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button>`:""}</div></section>`;}).join("")
+  :'<div class="empty">Vous n’avez pas encore passé de commande.<br><br><a class="btn red" href="#boutique">Aller à la boutique</a></div>'}`;
+}
+function vActus(){
+  const news=[...db.news].sort((a,b)=>b.date.localeCompare(a.date));
+  const ev=[...db.events].sort((a,b)=>a.date.localeCompare(b.date));
+  const up=ev.filter(e=>e.date>=todayStr()),past=ev.filter(e=>e.date<todayStr()).reverse();
+  return `<div class="page-head"><div><h2>Actualités et <span>agenda</span></h2></div></div><div class="two-col">
+  <div><div class="section-title" style="margin-top:0"><h3>Actualités</h3></div>${news.map(n=>`<div class="news-item"><time>${esc(fmtDay(n.date))}</time><h4>${esc(n.titre)}</h4><p>${esc(n.texte)}</p></div>`).join("")||'<p class="mute">Aucune actualité.</p>'}</div>
+  <div><div class="section-title" style="margin-top:0"><h3>À venir</h3></div>${up.map(evHtml).join("")||'<p class="mute">Aucun événement à venir.</p>'}
+  ${past.length?`<div class="section-title"><h3>Passés</h3></div>${past.map(evHtml).join("")}`:""}</div></div>`;
+}
+function vInfos(){
+  const s=db.site;
+  const faq=[
+    ["Comment passer une commande ?","Ouvrez la boutique, ajoutez les articles au panier, puis validez. Votre commande passe en attente, puis le CSE la valide."],
+    ["Comment la subvention est-elle calculée ?","Elle correspond à la différence entre le prix public et le prix CSE, multipliée par la quantité. Elle est déduite de votre budget annuel."],
+    ["Que se passe-t-il si mon budget est dépassé ?","La commande ne peut pas être validée tant que la subvention dépasse le budget restant. Retirez des articles ou contactez le CSE."],
+    ["Puis-je annuler une commande ?","Oui, tant qu’elle est en attente. Après validation, contactez le CSE. Une commande annulée libère votre budget."],
+    ["Où retirer ma commande ?","Au local du CSE, aux horaires de permanence, dès que le statut passe à « Prête à retirer »."],
+    ["Comment demander un remboursement ?","Ouvrez la page Remboursements, choisissez « Sortie » ou « Activité sportive », indiquez le montant payé et la référence de votre justificatif. Le montant remboursé dépend du taux et des plafonds fixés par le CSE."]
+  ];
+  return `<div class="page-head"><div><h2>Infos et <span>contact</span></h2></div></div><div class="two-col"><div>
+  <div class="panel"><h3>Questions fréquentes</h3>${faq.map(f=>`<details><summary>${esc(f[0])}</summary><p>${esc(f[1])}</p></details>`).join("")}</div>
+  <div class="panel"><h3>Documents</h3>${db.docs.map(d=>`<div class="doc"><div><b>${esc(d.titre)}</b><span>${esc(d.desc)}</span></div>${safeLink(d.url)?`<a class="btn small" href="${esc(d.url)}" target="_blank" rel="noopener">Ouvrir</a>`:'<span class="pill">Sur demande au CSE</span>'}</div>`).join("")||'<p class="mute">Aucun document.</p>'}</div></div>
+  <div><div class="panel"><h3>Nous contacter</h3><dl class="contact-box">
+    <dt>E-mail</dt><dd>${esc(s.email)}</dd><dt>Téléphone</dt><dd>${esc(s.tel)}</dd><dt>Adresse</dt><dd>${esc(s.adresse)}</dd><dt>Permanence</dt><dd>${esc(s.permanence)}</dd></dl></div></div></div>`;
+}
+
+/* ================= Vues administration ================= */
+function vAdminBord(){
+  const lv=live(),all=lv.reduce((a,o)=>{const t=totals(o.lines);a.cse+=t.cse;a.sub+=t.sub;return a;},{cse:0,sub:0});
+  const pend=db.orders.filter(o=>o.statut==="pending"),prm=db.refunds.filter(r=>r.statut==="pending").length;
+  const per={};lv.forEach(o=>o.lines.forEach(l=>{const k=l.partner||"Prestataire supprimé";per[k]=(per[k]||0)+l.pu*l.qte;}));
+  const rows=Object.entries(per).sort((a,b)=>b[1]-a[1]),max=rows.length?rows[0][1]:1;
+  return `<div class="page-head"><div><h2>Tableau de <span>bord</span></h2><p>Vue d’ensemble des commandes et des budgets.</p></div></div>
+  <div class="kpis">${kpi("À traiter",pend.length,"commande"+(pend.length>1?"s":"")+" en attente · "+prm+" remboursement(s)",true)}${kpi("Montant CSE",money(all.cse),lv.length+" commande"+(lv.length>1?"s":"")+" actives")}${kpi("Subvention engagée",money(all.sub),"hors commandes annulées")}${kpi("Prestataires",db.partners.filter(p=>p.actif).length,db.users.filter(u=>u.actif&&u.role==="salarie").length+" salariés actifs")}</div>
+  <div class="two-col"><div class="panel"><h3>Commandes à valider</h3>
+  ${pend.length?`<div class="table-wrap"><table style="min-width:480px"><tbody>${pend.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span></td><td>${esc(userName(o.userId))}</td><td class="r num">${money(t.cse)}</td><td class="actions"><button class="btn red small" data-act="quick" data-id="${o.id}" data-s="validated">Valider</button> <button class="link-btn danger" data-act="quick" data-id="${o.id}" data-s="cancelled">Refuser</button></td></tr>`;}).join("")}</tbody></table></div>`:'<div class="empty">Aucune commande en attente.</div>'}</div>
+  <div class="panel"><h3>Montant par prestataire</h3><div class="bars">${rows.map(r=>`<div class="bar-row"><div class="top"><span>${esc(r[0])}</span><span class="num">${money(r[1])}</span></div><div class="gauge"><i style="width:${Math.round(r[1]/max*100)}%"></i></div></div>`).join("")||'<p class="mute">Aucune commande.</p>'}</div></div></div>`;
+}
+function vAdminCommandes(){
+  const q=ui.oq.toLowerCase();
+  const list=db.orders.filter(o=>(!ui.ost||o.statut===ui.ost)&&(!q||(o.ref+" "+userName(o.userId)+" "+o.lines.map(l=>l.nom+" "+(l.partner||"")).join(" ")).toLowerCase().includes(q))).sort((a,b)=>b.ref.localeCompare(a.ref));
+  const T=totals(list.reduce((a,o)=>a.concat(o.lines),[]));
+  return `<div class="page-head"><div><h2>Gestion des <span>commandes</span></h2><p>Modifiez le statut de chaque commande salarié.</p></div></div>
+  <div class="toolbar"><input type="search" id="oq" data-bind="oq" value="${esc(ui.oq)}" placeholder="Référence, salarié, article, prestataire" aria-label="Rechercher une commande">
+  <select id="ost" data-bind="ost" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(STATUS).map(s=>`<option value="${s}"${ui.ost===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select>
+  <span class="grow"></span><a class="btn ghost small" href="/api/export/orders.csv" download>Exporter en CSV</a></div>
+  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Subvention</th><th>Statut</th></tr></thead><tbody>
+  ${list.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span><br><span class="mute">${o.date?esc(fmtStamp(o.date)):"Import tableur"}</span></td>
+    <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
+    <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span></div>`).join("")}</td>
+    <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">−${money(t.sub)}</td>
+    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td></tr>`;}).join("")||`<tr><td colspan="6" class="empty">Aucune commande.</td></tr>`}
+  </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">−${money(T.sub)}</td><td></td></tr></tfoot>`:""}</table></div>`;
+}
+function vAdminPrestataires(){
+  return `<div class="page-head"><div><h2>Gestion des <span>prestataires</span></h2><p>Ajoutez un partenaire (billetterie, chocolatier, loisirs) puis ses articles.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un CSV</button><button class="btn red" data-act="p-add">Ajouter un prestataire</button></div></div>
+  <div class="table-wrap"><table><thead><tr><th>Prestataire</th><th>Catégorie</th><th>Avantage</th><th class="r">Articles</th><th>Visibilité</th><th></th></tr></thead><tbody>
+  ${db.partners.map(p=>`<tr><td><b>${esc(p.nom)}</b></td><td>${esc(p.cat)}</td><td>${esc(p.avantage)}</td><td class="r num">${itemsOf(p.id).length}</td><td><span class="pill ${p.actif?"ok":""}">${p.actif?"Visible":"Masqué"}</span></td>
+  <td class="actions"><button class="link-btn" data-act="p-items" data-id="${p.id}">Articles</button><button class="link-btn" data-act="i-add" data-p="${p.id}">+ Article</button><button class="link-btn" data-act="p-edit" data-id="${p.id}">Modifier</button><button class="link-btn danger" data-act="p-del" data-id="${p.id}">Supprimer</button></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Aucun prestataire.</td></tr>'}
+  </tbody></table></div>`;
+}
+function vAdminArticles(){
+  const list=db.items.filter(i=>!ui.ap||i.partnerId===ui.ap);
+  return `<div class="page-head"><div><h2>Gestion des <span>articles</span></h2><p>La subvention est la différence entre prix public et prix CSE.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un CSV</button><button class="btn red" data-act="i-add">Ajouter un article</button></div></div>
+  <div class="toolbar"><select id="ap" data-bind="ap" aria-label="Filtrer par prestataire"><option value="">Tous les prestataires</option>${db.partners.map(p=>`<option value="${p.id}"${ui.ap===p.id?" selected":""}>${esc(p.nom)}</option>`).join("")}</select></div>
+  <div class="table-wrap"><table><thead><tr><th>Article</th><th>Prestataire</th><th class="r">Prix public</th><th class="r">Prix CSE</th><th class="r">Subvention</th><th>Statut</th><th>Disponibilité</th><th></th></tr></thead><tbody>
+  ${list.map(i=>{const p=byId(db.partners,i.partnerId);return `<tr><td><b>${esc(i.nom)}</b></td><td>${esc(p?p.nom:"—")}</td><td class="r num">${money(i.pup)}</td><td class="r num">${money(i.pu)}</td><td class="r num sub-badge">${money(i.pup-i.pu)}</td><td><span class="pill ${i.actif?"ok":""}">${i.actif?"En vente":"Retiré"}</span></td><td><select class="st-sel" data-chg="setstock" data-id="${i.id}" aria-label="Disponibilité de ${esc(i.nom)}">${Object.keys(STOCK).map(k=>`<option value="${k}"${stockOf(i)===k?" selected":""}>${STOCK[k]}</option>`).join("")}</select></td>
+  <td class="actions"><button class="link-btn" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer":"Remettre"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button></td></tr>`;}).join("")||'<tr><td colspan="8" class="empty">Aucun article.</td></tr>'}
+  </tbody></table></div>`;
+}
+function vAdminSalaries(){
+  return `<div class="page-head"><div><h2>Gestion des <span>salariés</span></h2><p>Comptes de connexion et budget de subvention annuel.</p></div><button class="btn red" data-act="u-add">Ajouter un salarié</button></div>
+  <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Rôle</th><th class="r">Budget utilisé</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
+  ${db.users.map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.actif?"":' <span class="pill bad">Désactivé</span>'}</td><td>${esc(u.email)}</td><td>${esc(u.mat||"—")}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
+  <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))+" / "+money(u.plafond)}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
+  <td class="actions"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button><button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button></td></tr>`).join("")}
+  </tbody></table></div><p class="mute" style="margin-top:10px;font-size:13px">Les mots de passe sont stockés sous forme d’empreinte PBKDF2 salée, jamais en clair.</p>`;
+}
+const CONTENT={
+  news:{label:"Actualités",one:"l’actualité",fields:[{k:"titre",label:"Titre",req:1},{k:"date",label:"Date",type:"date",req:1},{k:"texte",label:"Texte",type:"textarea",req:1}],cols:n=>[n.titre,fmtDay(n.date)]},
+  events:{label:"Agenda",one:"l’événement",fields:[{k:"titre",label:"Titre",req:1},{k:"date",label:"Date",type:"date",req:1},{k:"lieu",label:"Lieu",req:1},{k:"texte",label:"Détails",type:"textarea"}],cols:n=>[n.titre,fmtDay(n.date)]},
+  docs:{label:"Documents",one:"le document",fields:[{k:"titre",label:"Titre",req:1},{k:"desc",label:"Description",type:"textarea"},{k:"url",label:"Lien (https://…)",hint:"Laissez vide pour afficher « Sur demande au CSE »."}],cols:n=>[n.titre,safeLink(n.url)?"Lien en ligne":"Sur demande"]}
+};
+function vAdminContenu(){
+  const s=db.site;
+  return `<div class="page-head"><div><h2>Contenu du <span>site</span></h2><p>Actualités, agenda, documents et coordonnées affichés aux salariés.</p></div></div>
+  <div class="panel"><h3>Coordonnées du CSE</h3><p class="hint">${esc(s.nom)} · ${esc(s.email)} · ${esc(s.tel)}</p><button class="btn ghost small" data-act="site-edit">Modifier les coordonnées</button></div>
+  ${Object.keys(CONTENT).map(k=>{const c=CONTENT[k];return `<div class="panel"><div class="section-title" style="margin:0 0 10px"><h3>${c.label}</h3><button class="btn red small" data-act="c-add" data-c="${k}">Ajouter</button></div>
+  <div class="table-wrap"><table style="min-width:520px"><tbody>${db[k].map(n=>{const cc=c.cols(n);return `<tr><td><b>${esc(cc[0])}</b></td><td>${esc(cc[1])}</td><td class="actions"><button class="link-btn" data-act="c-edit" data-c="${k}" data-id="${n.id}">Modifier</button><button class="link-btn danger" data-act="c-del" data-c="${k}" data-id="${n.id}">Supprimer</button></td></tr>`;}).join("")||'<tr><td class="empty">Rien pour le moment.</td></tr>'}</tbody></table></div></div>`;}).join("")}`;
+}
+function vAdminConnexions(){
+  return `<div class="page-head"><div><h2>Journal des <span>connexions</span></h2><p>Les 20 dernières tentatives de connexion.</p></div><a class="btn ghost" href="/api/export/orders.csv" download>Exporter les commandes (CSV)</a></div>
+  <div class="table-wrap"><table style="min-width:480px"><thead><tr><th>Date</th><th>E-mail saisi</th><th>Résultat</th></tr></thead><tbody>
+  ${db.logins.slice(0,20).map(l=>`<tr><td>${esc(fmtStamp(l.at))}</td><td>${esc(l.email)}</td><td><span class="pill ${l.ok?"ok":"bad"}">${l.ok?"Réussie":"Refusée"}</span></td></tr>`).join("")||'<tr><td colspan="3" class="empty">Aucune tentative enregistrée.</td></tr>'}</tbody></table></div>
+  <p class="mute" style="margin-top:10px;font-size:13px">Après 5 échecs en 10 minutes pour une même adresse, les connexions sont temporairement bloquées.</p>`;
+}
+
+/* ================= Fenêtres et formulaires ================= */
+let yesCb=null;
+function openModal(html){$("modal-body").innerHTML=html;$("modal").hidden=false;const f=$("modal-body").querySelector("input:not([type=checkbox]),select,textarea,button");if(f)try{f.focus();}catch(e){}}
+function closeModal(){$("modal").hidden=true;$("modal-body").innerHTML="";yesCb=null;}
+function openConfirm(text,label,cb){
+  yesCb=cb;
+  openModal(`<h3 id="modal-title">Confirmation</h3><p style="margin-bottom:18px">${esc(text)}</p><div class="row-actions"><button class="btn red" data-yes>${esc(label)}</button><button class="btn ghost" data-close>Annuler</button></div>`);
+}
+function fieldHtml(f,v){
+  const id="mf_"+f.k;
+  if(f.type==="checkbox")return `<div class="field check"><label><input type="checkbox" id="${id}"${v?" checked":""}> ${esc(f.label)}</label></div>`;
+  let ctl;
+  if(f.type==="textarea")ctl=`<textarea id="${id}" rows="3">${esc(v)}</textarea>`;
+  else if(f.type==="select")ctl=`<select id="${id}">${f.options.map(o=>`<option value="${esc(o.v)}"${o.v===v?" selected":""}>${esc(o.l)}</option>`).join("")}</select>`;
+  else{const t=f.type==="password"?"password":f.type==="date"?"date":"text";ctl=`<input id="${id}" type="${t}"${f.type==="number"?' inputmode="decimal"':""}${f.ph?` placeholder="${esc(f.ph)}"`:""} value="${esc(v)}" autocomplete="off">`;}
+  return `<div class="field"><label for="${id}">${esc(f.label)}${f.req?" *":""}</label>${ctl}${f.hint?`<small class="hint">${esc(f.hint)}</small>`:""}</div>`;
+}
+function openForm(o){
+  const vals=o.values||{};
+  openModal(`<h3 id="modal-title">${esc(o.title)}</h3><form id="mform" novalidate>${o.fields.map(f=>fieldHtml(f,vals[f.k])).join("")}<div class="error" id="merr" role="alert" hidden></div><div class="row-actions"><button class="btn red" type="submit">Enregistrer</button><button class="btn ghost" type="button" data-close>Annuler</button></div></form>`);
+  $("mform").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const out={};let err="";
+    for(const f of o.fields){
+      const el=$("mf_"+f.k);let v;
+      if(f.type==="checkbox")v=el.checked;
+      else if(f.type==="number"){v=el.value.trim()===""?NaN:parseFloat(el.value.replace(",","."));if(Number.isNaN(v)&&f.req){err=`Renseignez « ${f.label} » avec un nombre.`;break;}if(v<0){err=`« ${f.label} » ne peut pas être négatif.`;break;}}
+      else{v=el.value.trim();if(f.req&&!v){err=`Renseignez « ${f.label} ».`;break;}}
+      out[f.k]=v;
+    }
+    if(!err)err=await o.onSave(out)||"";
+    if(err){$("merr").textContent=err;$("merr").hidden=false;return;}
+    closeModal();
+  });
+}
+function partnerForm(p){
+  openForm({title:p?"Modifier le prestataire":"Ajouter un prestataire",values:p||{cat:CATS[0],actif:true},fields:[
+    {k:"nom",label:"Nom du prestataire",req:1,ph:"Ex. UGC, Jeff de Bruges"},
+    {k:"cat",label:"Catégorie",type:"select",options:CATS.map(c=>({v:c,l:c}))},
+    {k:"desc",label:"Description",type:"textarea",req:1},
+    {k:"avantage",label:"Avantage CSE",ph:"Ex. Places de cinéma à tarif réduit"},
+    {k:"conditions",label:"Conditions et modalités",type:"textarea"},
+    {k:"contact",label:"Lien du prestataire ou contact",ph:"https://… ou e-mail"},
+    {k:"actif",label:"Visible par les salariés",type:"checkbox"}],
+    onSave(v){
+      return save(p?"PUT":"POST",p?"/api/partners/"+p.id:"/api/partners",v,p?"Prestataire modifié":"Prestataire ajouté");
+    }});
+}
+function itemForm(it,pid){
+  if(!db.partners.length){toast("Ajoutez d’abord un prestataire");return;}
+  openForm({title:it?"Modifier l’article":"Ajouter un article",values:it?{partnerId:it.partnerId,nom:it.nom,pup:it.pup,pu:it.pu,stock:stockOf(it),actif:it.actif}:{partnerId:pid||ui.ap||db.partners[0].id,stock:"ok",actif:true},fields:[
+    {k:"partnerId",label:"Prestataire",type:"select",options:db.partners.map(p=>({v:p.id,l:p.nom}))},
+    {k:"nom",label:"Nom de l’article",req:1,ph:"Ex. Place de cinéma (e-billet)"},
+    {k:"pup",label:"Prix public (€)",type:"number",req:1,ph:"13.00"},
+    {k:"pu",label:"Prix CSE (€)",type:"number",req:1,ph:"8.00",hint:"La subvention est calculée automatiquement."},
+    {k:"stock",label:"Disponibilité",type:"select",options:Object.keys(STOCK).map(k=>({v:k,l:STOCK[k]}))},
+    {k:"actif",label:"En vente",type:"checkbox"}],
+    onSave(v){
+      if(v.pu>v.pup)return "Le prix CSE doit être inférieur ou égal au prix public.";
+      return save(it?"PUT":"POST",it?"/api/items/"+it.id:"/api/items",v,it?"Article modifié":"Article ajouté");
+    }});
+}
+function userForm(u){
+  openForm({title:u?"Modifier le salarié":"Ajouter un salarié",values:u?{nom:u.nom,email:u.email,mat:u.mat||"",role:u.role,plafond:u.plafond,actif:u.actif}:{role:"salarie",plafond:300,actif:true},fields:[
+    {k:"nom",label:"Nom et prénom",req:1},
+    {k:"email",label:"Adresse e-mail",req:1,ph:"prenom.nom@entreprise.fr"},
+    {k:"mat",label:"Matricule",ph:"EMP003"},
+    {k:"role",label:"Rôle",type:"select",options:[{v:"salarie",l:"Salarié"},{v:"admin",l:"Administrateur"}]},
+    {k:"plafond",label:"Budget de subvention annuel (€)",type:"number",req:1},
+    {k:"pw",label:u?"Nouveau mot de passe":"Mot de passe",type:"password",req:!u,hint:u?"Laissez vide pour le conserver.":"8 caractères minimum."},
+    {k:"actif",label:"Compte actif",type:"checkbox"}],
+    onSave(v){
+      if(v.role==="salarie"&&!v.mat)return "Renseignez le matricule d’un salarié.";
+      if(v.pw&&v.pw.length<8)return "Le mot de passe doit contenir au moins 8 caractères.";
+      const data={nom:v.nom,email:v.email,mat:v.mat||"",role:v.role,plafond:v.plafond||0,actif:v.actif};
+      if(v.pw)data.pw=v.pw;
+      return save(u?"PUT":"POST",u?"/api/users/"+u.id:"/api/users",data,u?"Salarié modifié":"Salarié ajouté");
+    }});
+}
+function contentForm(k,n){
+  const c=CONTENT[k];
+  openForm({title:(n?"Modifier ":"Ajouter ")+c.one,values:n||{date:todayStr()},fields:c.fields,onSave(v){
+    if(k==="docs"&&v.url&&!safeLink(v.url))return "Le lien doit commencer par https://";
+    return save(n?"PUT":"POST",n?"/api/content/"+k+"/"+n.id:"/api/content/"+k,v,"Enregistré");}});
+}
+function siteForm(){
+  openForm({title:"Coordonnées du CSE",values:db.site,fields:[
+    {k:"nom",label:"Nom affiché dans l’en-tête",req:1},{k:"email",label:"E-mail",req:1},{k:"tel",label:"Téléphone"},{k:"adresse",label:"Adresse du local"},{k:"permanence",label:"Permanence"}],
+    onSave(v){return save("PUT","/api/site",v,"Coordonnées enregistrées");}});
+}
+
+/* ================= Remboursements (sorties et activités sportives) ================= */
+const rulesOf=t=>db.refundRules[t];
+const yearOf=iso=>String(iso||"").slice(0,4);
+const capTxt=ru=>[ru.plafond>0?"plafonné à "+money(ru.plafond)+" par demande":"sans plafond par demande",ru.annuel>0?money(ru.annuel)+" maximum par an et par salarié":"sans plafond annuel"].join(", ");
+const rpill=st=>`<span class="pill ${RPILL[st]}">${esc(RSTATUS[st]||st)}</span>`;
+function rUsed(userId,type,year,exceptId){
+  return db.refunds.filter(r=>r.userId===userId&&r.type===type&&r.id!==exceptId&&(r.statut==="approved"||r.statut==="paid")&&yearOf(r.created)===year).reduce((t,r)=>t+(r.accorde||0),0);
+}
+function rCap(r){
+  const ru=rulesOf(r.type);let max=r.montant;
+  if(ru.plafond>0)max=Math.min(max,ru.plafond);
+  if(ru.annuel>0)max=Math.min(max,Math.max(0,ru.annuel-rUsed(r.userId,r.type,yearOf(r.created),r.id)));
+  return Math.round(max*100)/100;
+}
+function rEstimate(r){const ru=rulesOf(r.type);return Math.round(Math.min(r.montant*ru.taux/100,rCap(r))*100)/100;}
+function nextRmbRef(){const n=db.refunds.map(r=>parseInt((r.ref.match(/(\d+)$/)||[0,0])[1],10)).reduce((a,b)=>Math.max(a,b),0);return "RMB-"+new Date().getFullYear()+"-"+String(n+1).padStart(3,"0");}
+const rAmount=r=>(r.statut==="approved"||r.statut==="paid")?`<b>${money(r.accorde)}</b>`:(r.statut==="pending"?`<span class="mute">Estimé ${money(rEstimate(r))}</span>`:"—");
+
+function vRemboursements(){
+  const yr=String(new Date().getFullYear());
+  const mine=db.refunds.filter(r=>r.userId===cur.id).sort((a,b)=>b.created.localeCompare(a.created));
+  const cards=RTYPES.map(t=>{
+    const ru=rulesOf(t),used=rUsed(cur.id,t,yr,""),pct=ru.annuel>0?Math.min(100,Math.round(used/ru.annuel*100)):0;
+    return `<article class="card${ru.actif?"":" off"}"><h4>${esc(ru.label)}</h4>
+      <p class="desc">${ru.actif?`Remboursement de <b>${ru.taux} %</b> du montant payé, ${esc(capTxt(ru))}.`:"Les demandes sont fermées pour ce type de dépense."}</p>
+      ${ru.annuel>0?`<div class="gauge" role="img" aria-label="${pct} % du plafond annuel utilisé"><i style="width:${pct}%"></i></div><div class="gauge-note"><span>${money(used)} accordés en ${yr}</span><span>reste ${money(Math.max(0,ru.annuel-used))}</span></div>`:""}</article>`;}).join("");
+  return `<div class="page-head"><div><h2>Mes <span>remboursements</span></h2><p>Sorties et activités sportives : demandez le remboursement d’une partie de la dépense.</p></div><button class="btn red" data-act="r-new">Nouvelle demande</button></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:26px">${cards}</div>
+  <div class="table-wrap"><table style="min-width:760px"><thead><tr><th>Référence</th><th>Dépense</th><th class="r">Montant payé</th><th class="r">Remboursement</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span></td>
+    <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td>
+    <td>${rpill(r.statut)}${r.reponse?`<br><span class="mute" style="font-size:12px">${esc(r.reponse)}</span>`:""}</td>
+    <td class="actions">${r.statut==="pending"?`<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Vous n’avez pas encore fait de demande.</td></tr>'}
+  </tbody></table></div>`;
+}
+function vAdminRemboursements(){
+  const yr=String(new Date().getFullYear());
+  const pend=db.refunds.filter(r=>r.statut==="pending");
+  const granted=db.refunds.filter(r=>(r.statut==="approved"||r.statut==="paid")&&yearOf(r.created)===yr).reduce((t,r)=>t+r.accorde,0);
+  const list=db.refunds.filter(r=>!ui.rst||r.statut===ui.rst).sort((a,b)=>b.created.localeCompare(a.created));
+  return `<div class="page-head"><div><h2>Gestion des <span>remboursements</span></h2><p>Fixez le taux et les plafonds, puis traitez les demandes. Le montant accordé ne peut jamais dépasser le plafond.</p></div></div>
+  <div class="kpis">${kpi("À traiter",pend.length,"demande"+(pend.length>1?"s":"")+" en attente",true)}${kpi("Accordé en "+yr,money(granted),"demandes acceptées ou remboursées")}${kpi("Demandes",db.refunds.length,"depuis l’ouverture")}${kpi("Types ouverts",RTYPES.filter(t=>rulesOf(t).actif).length,"sur "+RTYPES.length)}</div>
+  <div class="panel"><h3>Règles de remboursement</h3><p class="hint">Un plafond à 0 signifie aucun plafond. Les règles s’appliquent aux demandes en attente ; les montants déjà accordés ne changent pas.</p>
+  <div class="table-wrap"><table style="min-width:640px"><thead><tr><th>Type</th><th class="r">Taux</th><th class="r">Plafond par demande</th><th class="r">Plafond annuel par salarié</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${RTYPES.map(t=>{const ru=rulesOf(t);return `<tr><td><b>${esc(ru.label)}</b></td><td class="r num">${ru.taux} %</td><td class="r num">${ru.plafond>0?money(ru.plafond):"Aucun"}</td><td class="r num">${ru.annuel>0?money(ru.annuel):"Aucun"}</td><td><span class="pill ${ru.actif?"ok":""}">${ru.actif?"Ouvert":"Fermé"}</span></td><td class="actions"><button class="link-btn" data-act="rule-edit" data-t="${t}">Modifier</button></td></tr>`;}).join("")}
+  </tbody></table></div></div>
+  <div class="panel"><h3>Demandes</h3><div class="toolbar"><select id="rst" data-bind="rst" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(RSTATUS).map(k=>`<option value="${k}"${ui.rst===k?" selected":""}>${RSTATUS[k]}</option>`).join("")}</select></div>
+  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Dépense</th><th class="r">Payé</th><th class="r">Remboursement</th><th>Justificatif</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${list.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="emp"><b>${esc(userName(r.userId))}</b><span>${esc((byId(db.users,r.userId)||{}).mat||"")}</span></td>
+    <td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.note?`<br><span class="mute" style="font-size:12px">${esc(r.note)}</span>`:""}</td>
+    <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td><td>${esc(r.justif)}</td><td>${rpill(r.statut)}</td>
+    <td class="actions"><button class="btn small" data-act="r-process" data-id="${r.id}">Traiter</button></td></tr>`).join("")||'<tr><td colspan="8" class="empty">Aucune demande.</td></tr>'}
+  </tbody></table></div></div>`;
+}
+function refundForm(){
+  const types=RTYPES.filter(t=>rulesOf(t).actif);
+  if(!types.length){toast("Les demandes de remboursement sont fermées");return;}
+  openForm({title:"Nouvelle demande de remboursement",values:{type:types[0],date:todayStr()},fields:[
+    {k:"type",label:"Type de dépense",type:"select",options:types.map(t=>({v:t,l:rulesOf(t).label}))},
+    {k:"titre",label:"Intitulé",req:1,ph:"Ex. Séance de cinéma, cotisation club de natation"},
+    {k:"date",label:"Date de l’activité",type:"date",req:1},
+    {k:"montant",label:"Montant payé (€)",type:"number",req:1,ph:"60.00"},
+    {k:"justif",label:"Référence du justificatif",req:1,ph:"N° de facture ou de reçu",hint:"Remettez l’original ou une copie au CSE."},
+    {k:"note",label:"Précisions",type:"textarea"}],
+    onSave(v){
+      if(v.date>todayStr())return "La date de l’activité ne peut pas être dans le futur.";
+      if(!(v.montant>0))return "Le montant payé doit être supérieur à 0.";
+      return api("POST","/api/refunds",v).then(async r=>{await reload();renderChrome();render();toast("Demande "+r.ref+" envoyée. Remboursement estimé : "+money(r.estimation));return "";}).catch(e=>e.message);
+    }});
+}
+function ruleForm(t){
+  const ru=rulesOf(t);
+  openForm({title:"Règle : "+ru.label,values:{taux:ru.taux,plafond:ru.plafond,annuel:ru.annuel,actif:ru.actif},fields:[
+    {k:"taux",label:"Taux de remboursement (% du montant payé)",type:"number",req:1},
+    {k:"plafond",label:"Plafond par demande (€)",type:"number",req:1,hint:"0 pour ne fixer aucun plafond."},
+    {k:"annuel",label:"Plafond annuel par salarié (€)",type:"number",req:1,hint:"0 pour ne fixer aucun plafond."},
+    {k:"actif",label:"Demandes ouvertes aux salariés",type:"checkbox"}],
+    onSave(v){
+      if(v.taux>100)return "Le taux ne peut pas dépasser 100 %.";
+      return save("PUT","/api/rules/"+t,v,"Règle enregistrée");
+    }});
+}
+function processForm(r){
+  const cap=rCap(r),est=rEstimate(r);
+  openForm({title:"Traiter "+r.ref,values:{statut:r.statut==="cancelled"?"pending":r.statut,accorde:r.accorde>0?r.accorde:est,reponse:r.reponse||""},fields:[
+    {k:"statut",label:"Décision",type:"select",options:["pending","approved","paid","refused"].map(k=>({v:k,l:RSTATUS[k]}))},
+    {k:"accorde",label:"Montant accordé (€)",type:"number",hint:"Montant payé : "+money(r.montant)+". Estimation selon le taux : "+money(est)+". Plafond applicable : "+money(cap)+"."},
+    {k:"reponse",label:"Message au salarié",type:"textarea"}],
+    onSave(v){
+      const ok=v.statut==="approved"||v.statut==="paid";
+      if(ok){
+        if(Number.isNaN(v.accorde))return "Indiquez le montant accordé.";
+        if(v.accorde>cap+0.001)return "Le montant accordé dépasse le plafond applicable ("+money(cap)+").";
+      }
+      return save("PUT","/api/refunds/"+r.id,{statut:v.statut,accorde:ok?v.accorde:0,reponse:v.reponse},"Demande "+r.ref+" : "+RSTATUS[v.statut].toLowerCase());
+    }});
+}
+
+/* ================= Import CSV (articles et catalogue prestataires) ================= */
+const norm=s=>String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const COLS={partner:["prestataire","partenaire","fournisseur"],cat:["categorie"],desc:["description"],avantage:["avantage","avantagecse"],conditions:["conditions","modalites"],contact:["contact","lien","site"],
+  nom:["article","nomdelarticle","nomarticle","produit","libelle","designation"],pup:["prixpublic","prixunitairepublic","prixpublicttc"],pu:["prixcse","prixunitairecse","tarifcse"],stock:["disponibilite","stock","etatdustock"]};
+const mapStock=v=>{const n=norm(v);return n.includes("rupture")?"rupture":(n.includes("indispo")?"indispo":"ok");};
+const IMPORT_MODEL="Prestataire;Catégorie;Article;Prix public;Prix CSE\nUGC;Billetterie;Place de cinéma (e-billet);13,00;8,00\nJeff de Bruges;Gastronomie;Ballotin de chocolats (500g);34,00;22,00";
+function parseCsv(text){
+  text=text.replace(/^\uFEFF/,"");
+  const first=text.split(/\r?\n/)[0]||"",cnt=c=>first.split(c).length-1;
+  const d=(cnt(";")>=cnt(",")&&cnt(";")>=cnt("\t"))?";":(cnt("\t")>cnt(",")?"\t":",");
+  const rows=[];let row=[],f="",q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){f+='"';i++;}else q=false;}else f+=c;}
+    else if(c==='"')q=true;
+    else if(c===d){row.push(f);f="";}
+    else if(c==="\n"||c==="\r"){if(c==="\r"&&text[i+1]==="\n")i++;row.push(f);rows.push(row);row=[];f="";}
+    else f+=c;
+  }
+  if(f!==""||row.length){row.push(f);rows.push(row);}
+  return rows.filter(r=>r.some(x=>x.trim()!==""));
+}
+const toNum=s=>parseFloat(String(s).replace(/[€\s]/g,"").replace(",","."));
+function analyzeImport(text,defPid){
+  const rows=parseCsv(text);
+  if(rows.length<2)return{err:"Le fichier doit contenir une ligne d’en-têtes et au moins une ligne de données."};
+  const heads=rows[0].map(norm),idx={};
+  Object.keys(COLS).forEach(k=>{idx[k]=heads.findIndex(h=>COLS[k].includes(h));});
+  if(idx.nom<0&&idx.partner<0)return{err:"Colonnes introuvables. Utilisez au moins « Prestataire » ou « Article » (voir le modèle)."};
+  if(idx.nom>=0&&(idx.pup<0||idx.pu<0))return{err:"Pour importer des articles, ajoutez les colonnes « Prix public » et « Prix CSE »."};
+  const defP=byId(db.partners,defPid);
+  const np={},up={},ni={},ui2={},skipped=[],out=[];let unchanged=0;
+  for(let i=1;i<rows.length;i++){
+    const r=rows[i],n=i+1,get=k=>idx[k]>=0?String(r[idx[k]]||"").trim():"";
+    let pname=get("partner")||(defP?defP.nom:"");
+    if(!pname){skipped.push(`Ligne ${n} : prestataire manquant`);continue;}
+    const pkey=pname.toLowerCase(),ex=db.partners.find(p=>p.nom.toLowerCase()===pkey);
+    const cat=CATS.find(c=>norm(c)===norm(get("cat")));
+    const fields={};["desc","avantage","conditions","contact"].forEach(k=>{if(get(k))fields[k]=get(k);});
+    if(cat)fields.cat=cat;
+    if(ex){if(Object.keys(fields).length)up[ex.id]=Object.assign(up[ex.id]||{},fields);}
+    else np[pkey]=Object.assign(np[pkey]||{nom:pname,cat:"Services",desc:"",avantage:"",conditions:"",contact:""},fields);
+    const nom=get("nom"),stk=get("stock")?mapStock(get("stock")):null;
+    const rowOut={partner:pname,cat:cat||null,desc:get("desc"),avantage:get("avantage"),conditions:get("conditions"),contact:get("contact")};
+    if(nom){
+      const pup=toNum(get("pup")),pu=toNum(get("pu"));
+      if(Number.isNaN(pup)||Number.isNaN(pu)||pup<0||pu<0){skipped.push(`Ligne ${n} : prix invalide pour « ${nom} »`);continue;}
+      if(pu>pup){skipped.push(`Ligne ${n} : prix CSE supérieur au prix public pour « ${nom} »`);continue;}
+      Object.assign(rowOut,{nom,pup,pu,stock:stk});
+      const tgt=ex&&db.items.find(it=>it.partnerId===ex.id&&it.nom.toLowerCase()===nom.toLowerCase());
+      if(tgt){if(tgt.pup===pup&&tgt.pu===pu&&(!stk||stk===stockOf(tgt))){unchanged++;delete ui2[tgt.id];}else ui2[tgt.id]={item:tgt,pup,pu,stock:stk};}
+      else ni[pkey+"|"+nom.toLowerCase()]={pkey,nom,pup,pu,stock:stk||"ok"};
+    }
+    out.push(rowOut);
+  }
+  return{rows:out,newPartners:Object.values(np),updPartners:Object.keys(up).map(id=>({id,f:up[id]})),newItems:Object.values(ni),updItems:Object.values(ui2),unchanged,skipped};
+}
+async function applyImport(r){
+  const res=await api("POST","/api/import",{rows:r.rows});
+  await reload();return res;
+}
+let impRes=null;
+function impPreview(){
+  const text=$("imp-text").value,go=$("imp-go"),box=$("imp-prev");
+  impRes=null;go.disabled=true;
+  if(!text.trim()){box.innerHTML="";return;}
+  const r=analyzeImport(text,$("imp-def").value);
+  if(r.err){box.innerHTML=`<div class="error">${esc(r.err)}</div>`;return;}
+  impRes=r;
+  const n=r.newItems.length+r.updItems.length+r.newPartners.length+r.updPartners.length;
+  box.innerHTML=`<div class="contact-box" style="margin-bottom:12px;gap:4px"><div>Prestataires : <b class="num">${r.newPartners.length}</b> nouveaux · <b class="num">${r.updPartners.length}</b> mis à jour</div>
+    <div>Articles : <b class="num">${r.newItems.length}</b> nouveaux · <b class="num">${r.updItems.length}</b> mis à jour · <b class="num">${r.unchanged}</b> inchangés</div></div>`+
+    (r.skipped.length?`<div class="error">${r.skipped.length} ligne(s) ignorée(s) :<br>${r.skipped.slice(0,6).map(esc).join("<br>")}${r.skipped.length>6?"<br>…":""}</div>`:"")+
+    (n===0?'<p class="mute" style="margin-bottom:12px">Rien à importer : tout est déjà à jour.</p>':"");
+  go.disabled=n===0;
+}
+async function readCsvFile(f){
+  const buf=await f.arrayBuffer();let t=new TextDecoder("utf-8").decode(buf);
+  if(t.includes(String.fromCharCode(65533)))t=new TextDecoder("windows-1252").decode(buf);
+  return t;
+}
+function importModal(){
+  openModal(`<h3 id="modal-title">Importer un CSV</h3>
+  <p class="mute" style="font-size:13px;margin-bottom:14px">Colonnes reconnues : Prestataire, Catégorie, Description, Avantage, Conditions, Contact, Article, Prix public, Prix CSE, Disponibilité (disponible, indisponible, rupture). Séparateur « ; » ou « , ». Un article existant (même prestataire, même nom) est mis à jour.</p>
+  <div class="field"><label for="imp-file">Fichier CSV</label><input id="imp-file" type="file" accept=".csv,text/csv,text/plain"></div>
+  <div class="field"><label for="imp-text">Ou collez le contenu</label><textarea id="imp-text" rows="5" placeholder="Prestataire;Article;Prix public;Prix CSE"></textarea></div>
+  <div class="field"><label for="imp-def">Prestataire par défaut</label><select id="imp-def"><option value="">Aucun</option>${db.partners.map(p=>`<option value="${p.id}">${esc(p.nom)}</option>`).join("")}</select><small class="hint">Utilisé pour les lignes sans colonne Prestataire.</small></div>
+  <div id="imp-prev"></div>
+  <div class="row-actions"><button class="btn red" id="imp-go" type="button" disabled>Importer</button><button class="btn ghost" type="button" id="imp-model">Insérer un modèle</button><button class="btn ghost" type="button" data-close>Annuler</button></div>`);
+  $("imp-file").addEventListener("change",async e=>{
+    const f=e.target.files&&e.target.files[0];if(!f)return;
+    try{$("imp-text").value=await readCsvFile(f);impPreview();}catch(x){$("imp-prev").innerHTML='<div class="error">Lecture du fichier impossible. Collez son contenu ci-dessous.</div>';}
+  });
+  $("imp-text").addEventListener("input",impPreview);
+  $("imp-def").addEventListener("change",impPreview);
+  $("imp-model").addEventListener("click",()=>{$("imp-text").value=IMPORT_MODEL;impPreview();});
+  $("imp-go").addEventListener("click",async()=>{
+    if(!impRes)return;const r=impRes,go=$("imp-go");go.disabled=true;
+    try{const s=await applyImport(r);closeModal();renderChrome();render();
+      toast(`Import terminé : ${s.newItems} article(s) ajouté(s), ${s.updItems} mis à jour`+(s.skipped?`, ${s.skipped} ligne(s) ignorée(s)`:""));}
+    catch(e){go.disabled=false;$("imp-prev").insertAdjacentHTML("beforeend",`<div class="error">${esc(e.message)}</div>`);}
+  });
+}
+
+/* ================= Actions ================= */
+function addToCart(id,n){const c=cart.find(x=>x.itemId===id);if(c)c.qte+=n;else cart.push({itemId:id,qte:n});saveCart();}
+const A={
+  chip(d){ui[d.k]=d.v;refresh();},
+  offers(d){ui.sp=d.id;ui.scat="";ui.sq="";go("boutique");},
+  qty(d){ui.qty[d.id]=Math.max(1,Math.min(20,(ui.qty[d.id]||1)+(+d.d)));refresh();},
+  add(d){const n=ui.qty[d.id]||1;addToCart(d.id,n);ui.qty[d.id]=1;renderChrome();refresh();toast(n+" article"+(n>1?"s":"")+" ajouté"+(n>1?"s":"")+" au panier");},
+  cinc(d){addToCart(d.id,1);renderChrome();refresh();},
+  cdec(d){const c=cart.find(x=>x.itemId===d.id);if(c){c.qte--;if(c.qte<=0)cart=cart.filter(x=>x!==c);saveCart();}renderChrome();refresh();},
+  crm(d){cart=cart.filter(x=>x.itemId!==d.id);saveCart();renderChrome();refresh();},
+  checkout(){
+    if(cartBlocked().length){toast("Retirez d’abord les articles indisponibles");return;}
+    const lines=cartLines();if(!lines.length)return;
+    const t=totals(lines),left=cur.plafond-usedBy(cur.id);
+    if(t.sub>left+0.001){toast("Budget de subvention insuffisant");return;}
+    api("POST","/api/orders",{lines:lines.map(l=>({itemId:l.itemId,qte:l.qte}))}).then(async o=>{
+      cart=[];saveCart();await reload();renderChrome();toast("Commande "+o.ref+" envoyée au CSE");go("commandes");
+    }).catch(async e=>{toast(e.message);try{await reload();renderChrome();refresh();}catch(x){}});
+  },
+  cancel(d){openConfirm("Annuler cette commande ? Votre budget de subvention sera libéré.","Annuler la commande",()=>{act("PATCH","/api/orders/"+d.id,{statut:"cancelled"},"Commande annulée");});},
+  quick(d){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{statut:d.s},"Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());},
+  "p-add"(){partnerForm();},
+  "p-edit"(d){partnerForm(byId(db.partners,d.id));},
+  "p-del"(d){const p=byId(db.partners,d.id);openConfirm(`Supprimer ${p.nom} et ses ${itemsOf(p.id).length} article(s) ? Les commandes déjà passées sont conservées.`,"Supprimer",async()=>{if(await act("DELETE","/api/partners/"+p.id,undefined,"Prestataire supprimé")){cart=cart.filter(c=>byId(db.items,c.itemId));saveCart();renderChrome();}});},
+  "i-add"(d){itemForm(null,d.p);},
+  "csv-import"(){importModal();},
+  "crm-blocked"(){cart=cart.filter(c=>{const it=byId(db.items,c.itemId);return it&&stockOf(it)==="ok";});saveCart();renderChrome();refresh();},
+  "r-new"(){refundForm();},
+  "r-cancel"(d){openConfirm("Annuler cette demande de remboursement ?","Annuler la demande",()=>{act("POST","/api/refunds/"+d.id+"/cancel",{},"Demande annulée");});},
+  "r-process"(d){processForm(byId(db.refunds,d.id));},
+  "rule-edit"(d){ruleForm(d.t);},
+  "i-edit"(d){itemForm(byId(db.items,d.id));},
+  "i-toggle"(d){const i=byId(db.items,d.id);if(i)act("PUT","/api/items/"+i.id,{actif:!i.actif},i.actif?"Article retiré de la vente":"Article remis en vente");},
+  "p-items"(d){ui.ap=d.id;go("admin-articles");},
+  "i-del"(d){const i=byId(db.items,d.id);openConfirm(`Supprimer l’article « ${i.nom} » ?`,"Supprimer",async()=>{if(await act("DELETE","/api/items/"+i.id,undefined,"Article supprimé")){cart=cart.filter(c=>c.itemId!==i.id);saveCart();renderChrome();}});},
+  "u-add"(){userForm();},
+  "u-edit"(d){userForm(byId(db.users,d.id));},
+  "u-del"(d){
+    const u=byId(db.users,d.id);
+    if(u===cur){toast("Vous ne pouvez pas supprimer votre propre compte");return;}
+    if(db.orders.some(o=>o.userId===u.id)){toast("Ce salarié a des commandes : désactivez son compte à la place");return;}
+    openConfirm(`Supprimer le compte de ${u.nom} ?`,"Supprimer",()=>{act("DELETE","/api/users/"+u.id,undefined,"Compte supprimé");});
+  },
+  "c-add"(d){contentForm(d.c);},
+  "c-edit"(d){contentForm(d.c,byId(db[d.c],d.id));},
+  "c-del"(d){const n=byId(db[d.c],d.id);openConfirm(`Supprimer « ${n.titre} » ?`,"Supprimer",()=>{act("DELETE","/api/content/"+d.c+"/"+n.id,undefined,"Supprimé");});},
+  "site-edit"(){siteForm();}
+};
+const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i)act("PUT","/api/items/"+i.id,{stock:el.value},i.nom+" : "+STOCK[el.value].toLowerCase());},setstatus(d,el){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{statut:el.value},"Commande "+o.ref+" : "+STATUS[el.value].toLowerCase());}};
+
+/* ================= Événements ================= */
+
+/* ================= Événements ================= */
+const view=$("view");
+view.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(!b)return;e.preventDefault();const f=A[b.dataset.act];if(f)f(b.dataset,b);});
+view.addEventListener("input",e=>{const k=e.target.dataset.bind;if(k&&e.target.tagName!=="SELECT"){ui[k]=e.target.value;refresh();}});
+view.addEventListener("change",e=>{
+  const t=e.target;
+  if(t.dataset.bind){ui[t.dataset.bind]=t.value;refresh();}
+  else if(t.dataset.chg){CHG[t.dataset.chg](t.dataset,t);}
+});
+$("modal").addEventListener("click",e=>{
+  if(e.target.closest("[data-close]")||e.target===$("modal")){closeModal();return;}
+  if(e.target.closest("[data-yes]")){const cb=yesCb;closeModal();if(cb)cb();}
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("modal").hidden)closeModal();});
+window.addEventListener("hashchange",()=>route(true));
+$("logout").addEventListener("click",logout);
+$("chpw").addEventListener("click",()=>{
+  openForm({title:"Changer mon mot de passe",values:{},fields:[
+    {k:"current",label:"Mot de passe actuel",type:"password",req:1},
+    {k:"nw",label:"Nouveau mot de passe",type:"password",req:1,hint:"8 caractères minimum."},
+    {k:"nw2",label:"Confirmer le nouveau mot de passe",type:"password",req:1}],
+    onSave(v){
+      if(v.nw!==v.nw2)return "Les deux mots de passe ne correspondent pas.";
+      if(v.nw.length<8)return "Le nouveau mot de passe doit contenir au moins 8 caractères.";
+      return api("POST","/api/me/password",{current:v.current,new:v.nw}).then(()=>{toast("Mot de passe modifié");return "";}).catch(e=>e.message);
+    }});
+});
+$("test-list").addEventListener("click",e=>{
+  const b=e.target.closest(".test-btn");if(!b)return;
+  const t=TESTS[+b.dataset.i];$("email").value=t.email;$("password").value=t.pw;$("login-error").hidden=true;$("login-btn").focus();
+});
+$("toggle-pw").addEventListener("click",function(){const p=$("password"),s=p.type==="password";p.type=s?"text":"password";this.textContent=s?"Masquer":"Afficher";});
+$("login-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const email=$("email").value,pw=$("password").value,err=$("login-error");
+  if(!email.trim()||!pw){err.textContent="Renseignez votre adresse e-mail et votre mot de passe.";err.hidden=false;return;}
+  const btn=$("login-btn");btn.disabled=true;btn.textContent="Vérification…";
+  const r=await authenticate(email,pw);
+  btn.disabled=false;btn.textContent="Se connecter";
+  if(r.err){err.textContent=r.err;err.hidden=false;return;}
+  startSession(r.user,true);
+});
+
+/* ================= Démarrage ================= */
+(async function(){
+  try{CONFIG=await api("GET","/api/config");}catch(e){}
+  TESTS=CONFIG.tests||[];
+  $("tests-box").hidden=!(CONFIG.demo&&TESTS.length);
+  $("test-list").innerHTML=TESTS.map((t,i)=>`<button type="button" class="test-btn" data-i="${i}"><div><b>${esc(t.nom)}</b><span>${esc(t.note)}</span></div><code>${esc(t.pw)}</code></button>`).join("");
+  if(CONFIG.siteName){document.title=CONFIG.siteName;}
+  try{await reload();startSession(cur,false);}catch(e){showLogin();}
+})();
