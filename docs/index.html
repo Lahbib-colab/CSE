@@ -586,6 +586,16 @@ tfoot td{border-top:1px solid var(--bd-strong)}
 .card.item .push .btn.red{flex:1;min-width:150px}
 .card.item.off .item-media{filter:grayscale(.8)}
 .item-media{aspect-ratio:2/1}.item-mono{width:84px;height:84px;font-size:58px}
+
+/* Boutons des articles */
+.card.item .push{display:flex;gap:10px;align-items:stretch}
+.card.item .push.adm{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card.item .push.adm .btn:first-child{grid-column:1/-1;height:40px}
+.card.item .push .btn{min-width:0}
+.btn.ghost.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.btn.ghost.danger:hover{background:var(--red-tint);border-color:var(--red)}
+.card.item .push .stepper{flex:none;height:44px}
+.card.item .push>.btn.red{height:44px}
 </style>
 </head>
 <body>
@@ -1195,7 +1205,7 @@ function vBoutique(){
     return `<article class="card item${off||so?" off":""}"><div class="item-media">${thumb(i,p).replace('class="thumb"','class="item-img"').replace('class="mono"','class="item-mono"')}<span class="item-part">${esc(p.nom)}</span>${pct?`<span class="item-pct">−${pct} %</span>`:""}</div>
       <div class="item-body"><h4>${esc(i.nom)}</h4>${off?`<span class="pill">${i.actif?"Prestataire masqué":"Retiré de la vente"}</span>`:""}${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}
       <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s></div>${save>0?`<div class="item-save">Vous économisez <b class="num">${money(save)}</b></div>`:""}</div>
-      <div class="push">${adm?`<button class="btn small" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer de la vente":"Remettre en vente"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button>`:so?`<button class="btn small" disabled>${STOCK[stockOf(i)]}</button>`:`<div class="stepper"><button data-act="qty" data-id="${i.id}" data-d="-1" aria-label="Moins">−</button><span class="num">${q2}</span><button data-act="qty" data-id="${i.id}" data-d="1" aria-label="Plus">+</button></div>
+      <div class="push${adm?" adm":""}">${adm?`<button class="btn small" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="btn ghost small" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer":"Remettre"}</button><button class="btn ghost small danger" data-act="i-del" data-id="${i.id}">Supprimer</button>`:so?`<button class="btn small" disabled>${STOCK[stockOf(i)]}</button>`:`<div class="stepper"><button data-act="qty" data-id="${i.id}" data-d="-1" aria-label="Moins">−</button><span class="num">${q2}</span><button data-act="qty" data-id="${i.id}" data-d="1" aria-label="Plus">+</button></div>
       <button class="btn red small" data-act="add" data-id="${i.id}">Ajouter au panier</button>`}</div></article>`;}).join("");
   return `<div class="page-head"><div><h2>La <span>boutique</span></h2><p>Chaque article affiche le prix CSE, le prix public et votre économie.</p></div>
     ${adm?'<button class="btn red" data-act="i-add">Ajouter un article</button>':'<a class="btn" href="#panier">Voir le panier</a>'}</div>
@@ -2050,7 +2060,7 @@ function applyLogo(){
   });
 }
 /* icônes automatiques sur les boutons */
-const BTN_ICONS=[[/ajouter au panier|commander|panier/i,"cart"],[/supprimer|retirer|^×$/i,"trash"],[/refuser|non merci|annuler|fermer|ignorer/i,"x"],
+const BTN_ICONS=[[/^(retirer|remettre)( de la vente| en vente)?$/i,"eye"],[/ajouter au panier|commander|panier/i,"cart"],[/supprimer|retirer|^×$/i,"trash"],[/refuser|non merci|annuler|fermer|ignorer/i,"x"],
   [/se déconnecter/i,"logout"],[/se connecter|connexion/i,"login"],[/mot de passe|réinitialiser/i,"key"],[/export|télécharger|csv|pdf/i,"download"],
   [/modifier|éditer|changer/i,"edit"],[/importer|envoyer|joindre|fichier|photo|logo|image/i,"upload"],[/ouvrir|voir |^voir|aperçu/i,"eye"],[/imprimer/i,"print"],
   [/valider|accepter|marquer|enregistrer|remis|payé|je souhaite|confirmer|terminer/i,"check"],[/ajouter|nouveau|nouvelle|créer|renseigner|faire une|déclarer/i,"plus"],[/modifier|éditer|changer/i,"edit"]];

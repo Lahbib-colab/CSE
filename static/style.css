@@ -576,3 +576,13 @@ tfoot td{border-top:1px solid var(--bd-strong)}
 .card.item .push .btn.red{flex:1;min-width:150px}
 .card.item.off .item-media{filter:grayscale(.8)}
 .item-media{aspect-ratio:2/1}.item-mono{width:84px;height:84px;font-size:58px}
+
+/* Boutons des articles */
+.card.item .push{display:flex;gap:10px;align-items:stretch}
+.card.item .push.adm{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card.item .push.adm .btn:first-child{grid-column:1/-1;height:40px}
+.card.item .push .btn{min-width:0}
+.btn.ghost.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.btn.ghost.danger:hover{background:var(--red-tint);border-color:var(--red)}
+.card.item .push .stepper{flex:none;height:44px}
+.card.item .push>.btn.red{height:44px}
