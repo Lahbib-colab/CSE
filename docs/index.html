@@ -567,6 +567,25 @@ tfoot td{border-top:1px solid var(--bd-strong)}
 @media (min-width:761px){.adminnav .nav-in{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.adminnav .nav-group,.adminnav .nav-group+.nav-group{flex:none}}
 @media (max-width:760px){.nav-in a{font-size:11.5px;padding:9px 2px;overflow-wrap:normal;hyphens:none}.nav-in{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:760px){.nav-in{grid-auto-rows:1fr}.nav-in a{min-height:62px}}
+
+/* ---- Carte article ---- */
+.card.item{padding:0;gap:0;overflow:hidden}
+.item-media{position:relative;aspect-ratio:16/10;display:grid;place-items:center;overflow:hidden;background:linear-gradient(135deg,var(--palette-20261201215542-2) 0%,var(--palette-20261201215542-1) 100%)}
+.item-media::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(4,3,10,.35));pointer-events:none}
+.item-img{width:100%;height:100%;object-fit:cover;transition:transform .5s var(--ease)}
+.card.item:hover .item-img{transform:scale(1.06)}
+.item-mono{font-family:var(--font-display);font-weight:900;font-size:68px;line-height:1;color:#fff;width:96px;height:96px;border-radius:50%;display:grid;place-items:center;background:var(--red);box-shadow:0 12px 30px -10px rgba(198,13,63,.8);transition:transform .4s var(--ease)}
+.card.item:hover .item-mono{transform:scale(1.08) rotate(-4deg)}
+.item-part{position:absolute;left:12px;bottom:12px;z-index:1;max-width:calc(100% - 90px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(254,250,251,.92);color:var(--palette-20261201215542-2);font-size:12px;font-weight:700;padding:4px 11px;border-radius:99px;backdrop-filter:blur(4px)}
+.item-pct{position:absolute;right:12px;top:12px;z-index:1;background:var(--red);color:#fff;font-weight:800;font-size:13px;padding:4px 11px;border-radius:99px;box-shadow:0 6px 14px -4px rgba(198,13,63,.7)}
+.item-body{padding:16px 18px 4px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.item-body h4{font-size:18px;line-height:1.25}
+.item-body .price b{font-size:28px}
+.item-save{font-size:13px;color:var(--ok);font-weight:600}
+.card.item .push{padding:12px 18px 18px;margin-top:auto;border-top:0}
+.card.item .push .btn.red{flex:1;min-width:150px}
+.card.item.off .item-media{filter:grayscale(.8)}
+.item-media{aspect-ratio:2/1}.item-mono{width:84px;height:84px;font-size:58px}
 </style>
 </head>
 <body>
@@ -1172,8 +1191,10 @@ function vBoutique(){
   const cards=list.map(i=>{
     const p=byId(db.partners,i.partnerId),q2=ui.qty[i.id]||1,save=i.pup-i.pu;
     const off=!i.actif||!p.actif,so=stockOf(i)!=="ok";
-    return `<article class="card${off||so?" off":""}"><div class="card-top">${thumb(i,p)}<div><span class="cond">${esc(p.nom)}${off?" · "+(i.actif?"prestataire masqué":"retiré de la vente"):""}</span><h4>${esc(i.nom)}</h4>${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}</div></div>
-      <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s><span class="save">−${money(save)}</span></div>
+    const pct=save>0&&i.pup>0?Math.round(save/i.pup*100):0;
+    return `<article class="card item${off||so?" off":""}"><div class="item-media">${thumb(i,p).replace('class="thumb"','class="item-img"').replace('class="mono"','class="item-mono"')}<span class="item-part">${esc(p.nom)}</span>${pct?`<span class="item-pct">−${pct} %</span>`:""}</div>
+      <div class="item-body"><h4>${esc(i.nom)}</h4>${off?`<span class="pill">${i.actif?"Prestataire masqué":"Retiré de la vente"}</span>`:""}${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}
+      <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s></div>${save>0?`<div class="item-save">Vous économisez <b class="num">${money(save)}</b></div>`:""}</div>
       <div class="push">${adm?`<button class="btn small" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer de la vente":"Remettre en vente"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button>`:so?`<button class="btn small" disabled>${STOCK[stockOf(i)]}</button>`:`<div class="stepper"><button data-act="qty" data-id="${i.id}" data-d="-1" aria-label="Moins">−</button><span class="num">${q2}</span><button data-act="qty" data-id="${i.id}" data-d="1" aria-label="Plus">+</button></div>
       <button class="btn red small" data-act="add" data-id="${i.id}">Ajouter au panier</button>`}</div></article>`;}).join("");
   return `<div class="page-head"><div><h2>La <span>boutique</span></h2><p>Chaque article affiche le prix CSE, le prix public et votre économie.</p></div>

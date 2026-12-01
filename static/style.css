@@ -557,3 +557,22 @@ tfoot td{border-top:1px solid var(--bd-strong)}
 @media (min-width:761px){.adminnav .nav-in{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.adminnav .nav-group,.adminnav .nav-group+.nav-group{flex:none}}
 @media (max-width:760px){.nav-in a{font-size:11.5px;padding:9px 2px;overflow-wrap:normal;hyphens:none}.nav-in{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:760px){.nav-in{grid-auto-rows:1fr}.nav-in a{min-height:62px}}
+
+/* ---- Carte article ---- */
+.card.item{padding:0;gap:0;overflow:hidden}
+.item-media{position:relative;aspect-ratio:16/10;display:grid;place-items:center;overflow:hidden;background:linear-gradient(135deg,var(--palette-20261201215542-2) 0%,var(--palette-20261201215542-1) 100%)}
+.item-media::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(4,3,10,.35));pointer-events:none}
+.item-img{width:100%;height:100%;object-fit:cover;transition:transform .5s var(--ease)}
+.card.item:hover .item-img{transform:scale(1.06)}
+.item-mono{font-family:var(--font-display);font-weight:900;font-size:68px;line-height:1;color:#fff;width:96px;height:96px;border-radius:50%;display:grid;place-items:center;background:var(--red);box-shadow:0 12px 30px -10px rgba(198,13,63,.8);transition:transform .4s var(--ease)}
+.card.item:hover .item-mono{transform:scale(1.08) rotate(-4deg)}
+.item-part{position:absolute;left:12px;bottom:12px;z-index:1;max-width:calc(100% - 90px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(254,250,251,.92);color:var(--palette-20261201215542-2);font-size:12px;font-weight:700;padding:4px 11px;border-radius:99px;backdrop-filter:blur(4px)}
+.item-pct{position:absolute;right:12px;top:12px;z-index:1;background:var(--red);color:#fff;font-weight:800;font-size:13px;padding:4px 11px;border-radius:99px;box-shadow:0 6px 14px -4px rgba(198,13,63,.7)}
+.item-body{padding:16px 18px 4px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.item-body h4{font-size:18px;line-height:1.25}
+.item-body .price b{font-size:28px}
+.item-save{font-size:13px;color:var(--ok);font-weight:600}
+.card.item .push{padding:12px 18px 18px;margin-top:auto;border-top:0}
+.card.item .push .btn.red{flex:1;min-width:150px}
+.card.item.off .item-media{filter:grayscale(.8)}
+.item-media{aspect-ratio:2/1}.item-mono{width:84px;height:84px;font-size:58px}

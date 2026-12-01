@@ -295,8 +295,10 @@ function vBoutique(){
   const cards=list.map(i=>{
     const p=byId(db.partners,i.partnerId),q2=ui.qty[i.id]||1,save=i.pup-i.pu;
     const off=!i.actif||!p.actif,so=stockOf(i)!=="ok";
-    return `<article class="card${off||so?" off":""}"><div class="card-top">${thumb(i,p)}<div><span class="cond">${esc(p.nom)}${off?" · "+(i.actif?"prestataire masqué":"retiré de la vente"):""}</span><h4>${esc(i.nom)}</h4>${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}</div></div>
-      <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s><span class="save">−${money(save)}</span></div>
+    const pct=save>0&&i.pup>0?Math.round(save/i.pup*100):0;
+    return `<article class="card item${off||so?" off":""}"><div class="item-media">${thumb(i,p).replace('class="thumb"','class="item-img"').replace('class="mono"','class="item-mono"')}<span class="item-part">${esc(p.nom)}</span>${pct?`<span class="item-pct">−${pct} %</span>`:""}</div>
+      <div class="item-body"><h4>${esc(i.nom)}</h4>${off?`<span class="pill">${i.actif?"Prestataire masqué":"Retiré de la vente"}</span>`:""}${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}
+      <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s></div>${save>0?`<div class="item-save">Vous économisez <b class="num">${money(save)}</b></div>`:""}</div>
       <div class="push">${adm?`<button class="btn small" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer de la vente":"Remettre en vente"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button>`:so?`<button class="btn small" disabled>${STOCK[stockOf(i)]}</button>`:`<div class="stepper"><button data-act="qty" data-id="${i.id}" data-d="-1" aria-label="Moins">−</button><span class="num">${q2}</span><button data-act="qty" data-id="${i.id}" data-d="1" aria-label="Plus">+</button></div>
       <button class="btn red small" data-act="add" data-id="${i.id}">Ajouter au panier</button>`}</div></article>`;}).join("");
   return `<div class="page-head"><div><h2>La <span>boutique</span></h2><p>Chaque article affiche le prix CSE, le prix public et votre économie.</p></div>
