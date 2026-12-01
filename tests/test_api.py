@@ -449,6 +449,92 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("GET", "/api/inexistant")[0], 404)
         self.assertEqual(a.call("DELETE", "/api/bootstrap")[0], 405)
 
+    def _updroit(self, cl, kind, data, name="doc.pdf"):
+        h = {"X-CSE": "1", "Content-Type": "application/octet-stream", "X-Filename": name, "Cookie": cl.cookie}
+        conn = http.client.HTTPConnection("127.0.0.1", cl.port, timeout=15)
+        try:
+            conn.request("POST", "/api/droits/files/" + kind, body=data, headers=h)
+            r = conn.getresponse()
+            return r.status, json.loads(r.read())
+        finally:
+            conn.close()
+
+    def test_droits_workflow_and_budget(self):
+        a = self.admin()
+        a.call("POST", "/api/users", {"email": "dr@cse.test", "nom": "Droits", "mat": "EMP960", "role": "salarie", "plafond": 50, "mustChange": False, "pw": "Droits12345"})
+        c = self.sal("dr@cse.test", "Droits12345")
+        pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"
+        # classification : cohérence groupe / classe
+        for bad in ("C7", "Z1", "", "C", "6C", "A19"):
+            self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "seul", "enfants": 0, "classif": bad})[0], 400, bad)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "inconnue", "enfants": 0, "classif": "C6"})[0], 400)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "seul", "enfants": -1, "classif": "C6"})[0], 400)
+        # pas de justificatif avant déclaration
+        self.assertEqual(self._updroit(c, "paie", pdf)[0], 409)
+        # marié + 2 enfants, classe 6 : famille + paie requis (pas de domicile)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "classif": "c 6"})[0], 200)
+        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
+        self.assertEqual(me["droits"]["classif"], "C6")
+        self.assertEqual([x["kind"] for x in me["droits"]["requis"]], ["famille", "paie"])
+        self.assertEqual(me["droits"]["etat"], "incomplete")
+        self.assertEqual(me["plafond"], 50)  # budget manuel tant que non validé
+        self.assertEqual(self._updroit(c, "domicile", pdf)[0], 409)
+        self.assertEqual(self._updroit(c, "paie", b"MZevil")[0], 400)
+        st, r1 = self._updroit(c, "famille", pdf, "livret.pdf")
+        self.assertEqual(st, 200, r1)
+        st, r2 = self._updroit(c, "paie", pdf, "paie.pdf")
+        self.assertEqual(st, 200)
+        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
+        self.assertEqual(me["droits"]["etat"], "pending")
+        # lecture : propriétaire et admin, intégrable en iframe du même site
+        st, body, resp = c.call("GET", "/api/dfiles/" + r1["id"], raw=True)
+        self.assertEqual((st, body), (200, pdf))
+        self.assertEqual(resp.getheader("X-Frame-Options"), "SAMEORIGIN")
+        self.assertEqual(len(resp.msg.get_all("X-Frame-Options")), 1)
+        self.assertEqual(len(resp.msg.get_all("Content-Security-Policy")), 1)
+        self.assertEqual(a.call("GET", "/api/dfiles/" + r1["id"], raw=True)[0], 200)
+        self.assertEqual(self.sal().call("GET", "/api/dfiles/" + r1["id"], raw=True)[0], 404)
+        self.assertEqual(self.sal().call("PUT", "/api/dfiles/" + r1["id"] + "/review", {"statut": "validated"})[0], 403)
+        # refus : motif obligatoire
+        self.assertEqual(a.call("PUT", "/api/dfiles/" + r1["id"] + "/review", {"statut": "refused"})[0], 400)
+        self.assertEqual(a.call("PUT", "/api/dfiles/" + r1["id"] + "/review", {"statut": "refused", "note": "Illisible"})[0], 200)
+        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
+        self.assertEqual(me["droits"]["etat"], "incomplete")
+        self.assertEqual(c.call("DELETE", "/api/dfiles/" + r1["id"])[0], 200)
+        st, r1 = self._updroit(c, "famille", pdf, "livret2.pdf")
+        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 5}]})
+        self.assertEqual(st, 409, r)
+        # validation des deux : budget issu du barème (classe 6 -> 300 + couple 100 + 2 x 75 = 550)
+        self.assertEqual(a.call("PUT", "/api/dfiles/" + r1["id"] + "/review", {"statut": "validated"})[0], 200)
+        self.assertEqual(a.call("PUT", "/api/dfiles/" + r2["id"] + "/review", {"statut": "validated"})[0], 200)
+        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
+        self.assertEqual(me["droits"]["etat"], "validated")
+        self.assertEqual(me["droits"]["estimation"]["total"], 550)
+        self.assertEqual((me["plafond"], me["plafondManuel"], me["budgetSource"]), (550, 50, "bareme"))
+        self.assertEqual(c.call("DELETE", "/api/dfiles/" + r1["id"])[0], 409)  # validé : non supprimable
+        # le budget effectif (barème) est celui utilisé pour les commandes : 5 x 12 € = 60 € > 50 € manuel
+        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 5}]})
+        self.assertEqual(st, 200, r)
+        # modification de la déclaration : justificatifs validés repassent en attente, budget manuel
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 3, "classif": "C6"})[0], 200)
+        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
+        self.assertEqual(me["droits"]["etat"], "pending")
+        self.assertEqual(me["plafond"], 50)
+        # barème : validation et exigence du dossier
+        bar = a.call("GET", "/api/bootstrap")[1]["db"]["bareme"]
+        self.assertEqual(a.call("PUT", "/api/bareme", {**bar, "tiers": [{"cmin": 1, "cmax": 8, "base": 1}, {"cmin": 8, "cmax": 18, "base": 1}]})[0], 400)
+        self.assertEqual(a.call("PUT", "/api/bareme", {**bar, "requireDossier": True})[0], 200)
+        st, r = c.call("POST", "/api/refunds", {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 20})
+        self.assertEqual(st, 409, r)
+        self.assertEqual(self.sal().call("PUT", "/api/bareme", bar)[0], 403)
+        self.assertEqual(a.call("PUT", "/api/bareme", {**bar, "requireDossier": False})[0], 200)
+        # correction par l'administrateur
+        uid = me["id"]
+        self.assertEqual(a.call("PUT", "/api/users/%s/droits" % uid, {"situation": "seul", "enfants": 0, "classif": "E10"})[0], 200)
+        # salarié : pas d'accès aux justificatifs d'un autre via le bootstrap
+        other = self.sal().call("GET", "/api/bootstrap")[1]["db"]
+        self.assertEqual(len(other["users"]), 1)
+
     def test_sql_injection_is_inert(self):
         a = self.admin()
         st, r = a.call("POST", "/api/partners", {"nom": "x'); DROP TABLE users;--", "cat": "Services", "desc": "d"})

@@ -90,3 +90,11 @@ Lanceurs prêts à l’emploi (Windows et Mac/Linux) et mode d’emploi intranet
     static/          interface (index.html, app.js, style.css)
     tests/           tests automatisés (les comptes d'exemple n'existent que là)
     Dockerfile
+
+## Droits au CSE, justificatifs et barème
+
+- **Mes droits** (salarié) : situation familiale (seul, marié, pacsé, concubin), enfants à charge et classification de la convention collective de la métallurgie (groupe A à I + classe 1 à 18, ex. `C6`). Justificatifs demandés : livret de famille ou attestation de PACS (marié, pacsé ou enfants), justificatif de domicile (seul ou concubin), dernière fiche de paie (toujours).
+- **Droits et barème** (administrateur) : ouvrir, valider ou refuser (avec motif) chaque justificatif, corriger une déclaration, modifier le barème (tranches de classes, supplément couple, supplément par enfant, plafond d’enfants) et rendre le dossier obligatoire pour commander ou demander un remboursement.
+- Le budget annuel suit le barème **dès que le dossier est validé** ; avant, c’est le budget provisoire fixé sur la fiche du salarié. Modifier sa déclaration remet les justificatifs validés en vérification.
+- Les montants du barème fournis par défaut sont **des exemples** à adapter. Le serveur vérifie le type réel des fichiers (PDF, JPEG, PNG, 5 Mo) mais ne lit pas leur contenu : la vérification reste humaine.
+- Les PDF et images s’ouvrent dans une fenêtre du site (lien « Ouvrir dans un nouvel onglet » en secours).

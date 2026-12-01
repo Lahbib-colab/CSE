@@ -35,6 +35,12 @@ PBKDF2_ITERS = 240_000
 MAX_BODY = 1_000_000
 MAX_FILE = 5 * 1024 * 1024
 MAX_FILES_PER_REFUND = 5
+SITUATIONS = {"seul": "Seul(e)", "marie": "Marié(e)", "pacse": "Pacsé(e)", "concubin": "Concubin(e) / union libre"}
+COUPLE = ("marie", "pacse", "concubin")
+KINDS = {"famille": "Livret de famille ou attestation de PACS", "domicile": "Justificatif de domicile", "paie": "Dernière fiche de paie"}
+# Convention collective nationale de la métallurgie (classification 2024) : groupe d'emplois -> classes
+GROUP_CLASSES = {"A": (1, 2), "B": (3, 4), "C": (5, 6), "D": (7, 8), "E": (9, 10), "F": (11, 12), "G": (13, 14), "H": (15, 16), "I": (17, 18)}
+MAX_DOCS_PER_KIND = 4
 TEMP_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 CATS = ["Billetterie", "Gastronomie", "Loisirs", "Voyages", "Sport et bien-être", "Culture", "Services"]
@@ -93,6 +99,13 @@ CREATE TABLE IF NOT EXISTS attachments (
   user_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
   data BLOB NOT NULL, created TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_att_refund ON attachments(refund_id);
+CREATE TABLE IF NOT EXISTS rights_docs (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL,
+  statut TEXT NOT NULL DEFAULT 'pending', note TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, reviewed TEXT);
+CREATE INDEX IF NOT EXISTS idx_rdocs_user ON rights_docs(user_id);
+CREATE TABLE IF NOT EXISTS bareme_tiers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, cmin INTEGER NOT NULL, cmax INTEGER NOT NULL, base_c INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, titre TEXT NOT NULL, date TEXT NOT NULL, texte TEXT NOT NULL, seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, titre TEXT NOT NULL, date TEXT NOT NULL, lieu TEXT NOT NULL, texte TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS docs (id TEXT PRIMARY KEY, titre TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL);
@@ -250,10 +263,18 @@ def init_db():
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
     if "must_change" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
+    for col, ddl in (("situation", "TEXT"), ("enfants", "INTEGER NOT NULL DEFAULT 0"), ("classif", "TEXT")):
+        if col not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
     with tx(conn):
         if conn.execute("SELECT COUNT(*) FROM refund_rules").fetchone()[0] == 0:
             rules = [("sortie", "Sortie", 50, 4000, 15000, 1), ("sport", "Activité sportive", 50, 10000, 20000, 1)]
             conn.executemany("INSERT INTO refund_rules VALUES (?,?,?,?,?,?)", rules)
+        if conn.execute("SELECT COUNT(*) FROM bareme_tiers").fetchone()[0] == 0 and not conn.execute("SELECT 1 FROM meta WHERE key='b_couple_c'").fetchone():
+            # valeurs d'exemple à adapter dans l'administration (page « Droits »)
+            conn.executemany("INSERT INTO bareme_tiers(cmin,cmax,base_c) VALUES (?,?,?)", [(1, 6, 30000), (7, 10, 25000), (11, 18, 20000)])
+            for k, v in (("b_couple_c", "10000"), ("b_enfant_c", "7500"), ("b_enfant_max", "5"), ("require_dossier", "0")):
+                conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", (k, v))
         for k, v in SITE_DEFAULT.items():
             conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", ("site_" + k, v))
         email = os.environ.get("CSE_ADMIN_EMAIL", "").strip().lower()
@@ -266,11 +287,243 @@ def init_db():
 
 
 # ----------------------------------------------------------------------------
+# Droits au CSE : situation familiale, classification, justificatifs, barème
+# ----------------------------------------------------------------------------
+def parse_classif(raw):
+    """'C6', 'c 6', 'C-6' -> ('C', 6). Vérifie la cohérence groupe / classe (convention collective de la métallurgie)."""
+    m = re.fullmatch(r"([A-I])[\s\-]*(\d{1,2})", (raw or "").strip().upper())
+    if not m:
+        return None
+    g, n = m.group(1), int(m.group(2))
+    lo, hi = GROUP_CLASSES[g]
+    return (g, n) if lo <= n <= hi else None
+
+
+def required_kinds(situation, enfants):
+    kinds = []
+    if situation in ("seul", "concubin"):
+        kinds.append("domicile")
+    if situation in ("marie", "pacse") or (situation and (enfants or 0) > 0):
+        kinds.append("famille")
+    if situation:
+        kinds.append("paie")
+    return kinds
+
+
+def load_bareme(conn):
+    meta = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM meta WHERE key LIKE 'b\\_%' ESCAPE '\\' OR key='require_dossier'")}
+    tiers = [dict(r) for r in conn.execute("SELECT id,cmin,cmax,base_c FROM bareme_tiers ORDER BY cmin")]
+    return {"tiers": tiers, "couple_c": int(meta.get("b_couple_c", 0)), "enfant_c": int(meta.get("b_enfant_c", 0)),
+            "enfantMax": int(meta.get("b_enfant_max", 0)), "requireDossier": meta.get("require_dossier") == "1"}
+
+
+def bareme_out(bar):
+    return {"tiers": [{"cmin": t["cmin"], "cmax": t["cmax"], "base": euros(t["base_c"])} for t in bar["tiers"]],
+            "couple": euros(bar["couple_c"]), "enfant": euros(bar["enfant_c"]), "enfantMax": bar["enfantMax"],
+            "requireDossier": bar["requireDossier"]}
+
+
+def estimate(bar, situation, enfants, classif):
+    if not situation or not classif:
+        return None
+    p = parse_classif(classif)
+    if not p:
+        return None
+    tier = next((t for t in bar["tiers"] if t["cmin"] <= p[1] <= t["cmax"]), None)
+    if not tier:
+        return None
+    couple = bar["couple_c"] if situation in COUPLE else 0
+    kids = min(enfants or 0, bar["enfantMax"]) * bar["enfant_c"]
+    return {"groupe": p[0], "classe": p[1], "base": euros(tier["base_c"]), "couple": euros(couple),
+            "enfants": euros(kids), "total": euros(tier["base_c"] + couple + kids)}
+
+
+def docs_of(conn, user_id):
+    return [dict(r) for r in conn.execute(
+        "SELECT id,user_id,kind,name,mime,size,statut,note,created FROM rights_docs WHERE user_id=? ORDER BY created,id", (user_id,))]
+
+
+def droits_info(r, docs, bar):
+    sit, enf, cl = r["situation"], r["enfants"] or 0, r["classif"]
+    complete = bool(sit and cl)
+    by = {}
+    for d in docs:
+        by.setdefault(d["kind"], []).append(d)
+    detail = []
+    for k in (required_kinds(sit, enf) if complete else []):
+        ds = by.get(k, [])
+        if any(d["statut"] == "validated" for d in ds):
+            st = "validated"
+        elif any(d["statut"] == "pending" for d in ds):
+            st = "pending"
+        else:
+            st = "refused" if ds else "missing"
+        detail.append({"kind": k, "label": KINDS[k], "statut": st})
+    if not complete:
+        state = "incomplete"
+    elif all(x["statut"] == "validated" for x in detail):
+        state = "validated"
+    elif any(x["statut"] in ("missing", "refused") for x in detail):
+        state = "incomplete"
+    else:
+        state = "pending"
+    return {"situation": sit, "enfants": enf, "classif": cl, "etat": state, "requis": detail,
+            "estimation": estimate(bar, sit, enf, cl),
+            "docs": [{"id": d["id"], "kind": d["kind"], "name": d["name"], "mime": d["mime"], "size": d["size"],
+                      "statut": d["statut"], "note": d["note"], "created": d["created"]} for d in docs]}
+
+
+def budget_c(conn, u, docs=None, bar=None):
+    """Budget annuel effectif (centimes) et état du dossier : barème si le dossier est validé, sinon budget provisoire."""
+    bar = bar or load_bareme(conn)
+    info = droits_info(u, docs if docs is not None else docs_of(conn, u["id"]), bar)
+    if info["etat"] == "validated" and info["estimation"]:
+        return cents(info["estimation"]["total"]), info
+    return u["plafond_c"], info
+
+
+def check_dossier(conn, u):
+    bar = load_bareme(conn)
+    if bar["requireDossier"] and droits_info(u, docs_of(conn, u["id"]), bar)["etat"] != "validated":
+        raise ApiError(409, "Votre dossier de droits n’est pas validé : complétez-le dans la page « Mes droits ».")
+
+
+def v_droits(b):
+    sit = v_str(b, "situation", "Situation", 12, True)
+    if sit not in SITUATIONS:
+        raise ApiError(400, "Situation inconnue.")
+    enf = b.get("enfants", 0)
+    if isinstance(enf, bool) or not isinstance(enf, int) or enf < 0 or enf > 15:
+        raise ApiError(400, "Le nombre d’enfants à charge doit être un entier entre 0 et 15.")
+    raw = v_str(b, "classif", "Classification", 10, True)
+    p = parse_classif(raw)
+    if not p:
+        raise ApiError(400, "Classification invalide : indiquez la lettre du groupe d’emplois et la classe (ex. C6 pour un technicien), comme sur votre fiche de paie.")
+    return sit, enf, "%s%d" % p
+
+
+def set_droits(ctx):
+    sit, enf, cl = v_droits(ctx.body)
+    with tx(ctx.conn) as conn:
+        u = conn.execute("SELECT * FROM users WHERE id=?", (ctx.user["id"],)).fetchone()
+        changed = (u["situation"], u["enfants"], u["classif"]) != (sit, enf, cl)
+        conn.execute("UPDATE users SET situation=?, enfants=?, classif=? WHERE id=?", (sit, enf, cl, u["id"]))
+        if changed:  # déclaration modifiée : les justificatifs validés doivent être revérifiés
+            conn.execute("UPDATE rights_docs SET statut='pending', note='Déclaration modifiée : à revérifier', reviewed=NULL WHERE user_id=? AND statut='validated'", (u["id"],))
+    return {"ok": True}
+
+
+def admin_set_droits(ctx, uid):
+    sit, enf, cl = v_droits(ctx.body)
+    with tx(ctx.conn) as conn:
+        if conn.execute("UPDATE users SET situation=?, enfants=?, classif=? WHERE id=? AND role='salarie'", (sit, enf, cl, uid)).rowcount == 0:
+            raise ApiError(404, "Salarié introuvable.")
+    return {"ok": True}
+
+
+def upload_droits_file(ctx, kind):
+    if kind not in KINDS:
+        raise ApiError(404, "Type de justificatif inconnu.")
+    if ctx.user["role"] != "salarie":
+        raise ApiError(403, "Réservé aux salariés.")
+    data = ctx.raw
+    if not data:
+        raise ApiError(400, "Fichier vide.")
+    mime = detect_mime(data)
+    if not mime:
+        raise ApiError(400, "Format non accepté : envoyez un PDF, une photo JPEG ou une image PNG.")
+    name, fid = clean_name(ctx.filename), new_id()
+    with tx(ctx.conn) as conn:
+        u = conn.execute("SELECT * FROM users WHERE id=?", (ctx.user["id"],)).fetchone()
+        if not (u["situation"] and u["classif"]):
+            raise ApiError(409, "Renseignez d’abord votre situation et votre classification.")
+        if kind not in required_kinds(u["situation"], u["enfants"]):
+            raise ApiError(409, "Ce justificatif n’est pas demandé pour votre situation.")
+        if conn.execute("SELECT COUNT(*) FROM rights_docs WHERE user_id=? AND kind=?", (u["id"], kind)).fetchone()[0] >= MAX_DOCS_PER_KIND:
+            raise ApiError(409, "Maximum %d fichiers par type de justificatif : supprimez-en un." % MAX_DOCS_PER_KIND)
+        conn.execute("INSERT INTO rights_docs(id,user_id,kind,name,mime,size,data,statut,note,created) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (fid, u["id"], kind, name, mime, len(data), data, "pending", "", now_iso()))
+    return {"id": fid, "name": name}
+
+
+def inline_headers(name):
+    from urllib.parse import quote
+    return {"Content-Disposition": "inline; filename*=UTF-8''" + quote(name),
+            "X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'")}
+
+
+def get_droits_file(ctx, fid):
+    f = ctx.conn.execute("SELECT * FROM rights_docs WHERE id=?", (fid,)).fetchone()
+    if not f or (ctx.user["role"] != "admin" and f["user_id"] != ctx.user["id"]):
+        raise ApiError(404, "Fichier introuvable.")
+    return Raw(bytes(f["data"]), f["mime"], inline_headers(f["name"]))
+
+
+def delete_droits_file(ctx, fid):
+    with tx(ctx.conn) as conn:
+        f = conn.execute("SELECT * FROM rights_docs WHERE id=?", (fid,)).fetchone()
+        if not f or f["user_id"] != ctx.user["id"]:
+            raise ApiError(404, "Fichier introuvable.")
+        if f["statut"] == "validated":
+            raise ApiError(409, "Ce justificatif est déjà validé.")
+        conn.execute("DELETE FROM rights_docs WHERE id=?", (fid,))
+    return {"ok": True}
+
+
+def review_droits_file(ctx, fid):
+    st = ctx.body.get("statut")
+    if st not in ("validated", "refused", "pending"):
+        raise ApiError(400, "Décision inconnue.")
+    note = v_str(ctx.body, "note", "Motif", 200)
+    if st == "refused" and not note:
+        raise ApiError(400, "Indiquez le motif du refus : il sera affiché au salarié.")
+    with tx(ctx.conn) as conn:
+        if conn.execute("UPDATE rights_docs SET statut=?, note=?, reviewed=? WHERE id=?", (st, note if st != "validated" else "", now_iso(), fid)).rowcount == 0:
+            raise ApiError(404, "Fichier introuvable.")
+    return {"ok": True}
+
+
+def put_bareme(ctx):
+    b = ctx.body
+    tiers = b.get("tiers")
+    if not isinstance(tiers, list) or not 1 <= len(tiers) <= 12:
+        raise ApiError(400, "Définissez entre 1 et 12 tranches de classification.")
+    clean = []
+    for t in tiers:
+        if not isinstance(t, dict):
+            raise ApiError(400, "Tranche invalide.")
+        lo, hi = t.get("cmin"), t.get("cmax")
+        if any(isinstance(x, bool) or not isinstance(x, int) or not 1 <= x <= 18 for x in (lo, hi)) or lo > hi:
+            raise ApiError(400, "Chaque tranche doit aller d’une classe à une autre, entre 1 et 18.")
+        clean.append((lo, hi, cents(v_num(t, "base", "Budget de base", 0, 100000))))
+    clean.sort()
+    for a, c in zip(clean, clean[1:]):
+        if c[0] <= a[1]:
+            raise ApiError(400, "Les tranches de classes ne doivent pas se chevaucher.")
+    couple = cents(v_num(b, "couple", "Supplément couple", 0, 100000))
+    enfant = cents(v_num(b, "enfant", "Supplément par enfant", 0, 100000))
+    emax = b.get("enfantMax")
+    if isinstance(emax, bool) or not isinstance(emax, int) or not 0 <= emax <= 15:
+        raise ApiError(400, "Le nombre d’enfants pris en compte doit être compris entre 0 et 15.")
+    with tx(ctx.conn) as conn:
+        conn.execute("DELETE FROM bareme_tiers")
+        conn.executemany("INSERT INTO bareme_tiers(cmin,cmax,base_c) VALUES (?,?,?)", clean)
+        for k, v in (("b_couple_c", str(couple)), ("b_enfant_c", str(enfant)), ("b_enfant_max", str(emax)),
+                     ("require_dossier", "1" if v_bool(b, "requireDossier", False) else "0")):
+            conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)", (k, v))
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------------------
 # Sérialisation
 # ----------------------------------------------------------------------------
-def user_out(r, last=None):
-    return {"id": r["id"], "email": r["email"], "nom": r["nom"], "mat": r["mat"], "role": r["role"],
-            "plafond": euros(r["plafond_c"]), "actif": bool(r["actif"]), "lastLogin": last,
+def user_out(r, last=None, docs=None, bar=None):
+    droits = droits_info(r, docs or [], bar) if bar else None
+    eff = r["plafond_c"]
+    if droits and droits["etat"] == "validated" and droits["estimation"]:
+        eff = cents(droits["estimation"]["total"])
+    return {"droits": droits, "plafondManuel": euros(r["plafond_c"]), "budgetSource": "bareme" if eff != r["plafond_c"] or (droits and droits["etat"] == "validated" and droits["estimation"]) else "manuel", "id": r["id"], "email": r["email"], "nom": r["nom"], "mat": r["mat"], "role": r["role"],
+            "plafond": euros(eff), "actif": bool(r["actif"]), "lastLogin": last,
             "mustChange": bool(r["must_change"])}
 
 
@@ -334,9 +587,14 @@ def bootstrap(ctx):
     conn, u = ctx.conn, ctx.user
     admin = u["role"] == "admin"
     d = {}
+    bar = load_bareme(conn)
+    d["bareme"] = bareme_out(bar)
     if admin:
         last = {r["email"]: r["m"] for r in conn.execute("SELECT email, MAX(at) m FROM login_log WHERE ok=1 GROUP BY email")}
-        d["users"] = [user_out(r, last.get(r["email"])) for r in conn.execute("SELECT * FROM users ORDER BY created, nom")]
+        alldocs = {}
+        for dd in conn.execute("SELECT id,user_id,kind,name,mime,size,statut,note,created FROM rights_docs ORDER BY created,id"):
+            alldocs.setdefault(dd["user_id"], []).append(dict(dd))
+        d["users"] = [user_out(r, last.get(r["email"]), alldocs.get(r["id"], []), bar) for r in conn.execute("SELECT * FROM users ORDER BY created, nom")]
         d["partners"] = [partner_out(r) for r in conn.execute("SELECT * FROM partners ORDER BY seq")]
         d["items"] = [item_out(r) for r in conn.execute("SELECT * FROM items ORDER BY seq")]
         d["orders"] = orders_out(conn, conn.execute("SELECT * FROM orders ORDER BY ref").fetchall())
@@ -344,7 +602,7 @@ def bootstrap(ctx):
         d["logins"] = [{"id": r["id"], "at": r["at"], "email": r["email"], "ok": bool(r["ok"])}
                        for r in conn.execute("SELECT * FROM login_log ORDER BY id DESC LIMIT 20")]
     else:
-        d["users"] = [user_out(u)]
+        d["users"] = [user_out(u, None, docs_of(conn, u["id"]), bar)]
         d["partners"] = [partner_out(r) for r in conn.execute("SELECT * FROM partners WHERE actif=1 ORDER BY seq")]
         d["items"] = [item_out(r) for r in conn.execute(
             "SELECT i.* FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.actif=1 AND p.actif=1 ORDER BY i.seq")]
@@ -463,7 +721,8 @@ def create_order(ctx):
                 raise ApiError(400, "La quantité maximale par article est 20.")
             rows.append((it, q))
         sub = sum((it["pup_c"] - it["pu_c"]) * q for it, q in rows)
-        left = u["plafond_c"] - used_budget_c(conn, u["id"], year)
+        check_dossier(conn, u)
+        left = budget_c(conn, u)[0] - used_budget_c(conn, u["id"], year)
         if sub > left:
             raise ApiError(409, "Budget de subvention insuffisant : il vous reste %.2f €, cette commande en demande %.2f €." % (max(left, 0) / 100, sub / 100))
         oid, ref = new_id(), next_ref(conn, "orders", "CSE")
@@ -845,6 +1104,7 @@ def create_refund(ctx):
     if d > date.today().isoformat():
         raise ApiError(400, "La date de l’activité ne peut pas être dans le futur.")
     with tx(ctx.conn) as conn:
+        check_dossier(conn, u)
         rule = conn.execute("SELECT * FROM refund_rules WHERE type=?", (rtype,)).fetchone()
         if not rule:
             raise ApiError(400, "Type de dépense inconnu.")
@@ -901,8 +1161,7 @@ def get_file(ctx, fid):
     f = ctx.conn.execute("SELECT * FROM attachments WHERE id=?", (fid,)).fetchone()
     if not f or (ctx.user["role"] != "admin" and f["user_id"] != ctx.user["id"]):
         raise ApiError(404, "Fichier introuvable.")
-    from urllib.parse import quote
-    return Raw(bytes(f["data"]), f["mime"], {"Content-Disposition": "inline; filename*=UTF-8''" + quote(f["name"])})
+    return Raw(bytes(f["data"]), f["mime"], inline_headers(f["name"]))
 
 
 def delete_file(ctx, fid):
@@ -1002,6 +1261,13 @@ route("GET", r"/api/bootstrap", bootstrap, "user")
 route("POST", r"/api/me/password", change_password, "user")
 route("POST", r"/api/orders", create_order, "user")
 route("PATCH", r"/api/orders/([0-9a-f]+)", set_order_status, "user")
+route("PUT", r"/api/me/droits", set_droits, "user")
+route("POST", r"/api/droits/files/([a-z]+)", upload_droits_file, "user")
+route("GET", r"/api/dfiles/([0-9a-f]+)", get_droits_file, "user")
+route("DELETE", r"/api/dfiles/([0-9a-f]+)", delete_droits_file, "user")
+route("PUT", r"/api/dfiles/([0-9a-f]+)/review", review_droits_file, "admin")
+route("PUT", r"/api/users/([0-9a-f]+)/droits", admin_set_droits, "admin")
+route("PUT", r"/api/bareme", put_bareme, "admin")
 route("POST", r"/api/refunds", create_refund, "user")
 route("POST", r"/api/refunds/([0-9a-f]+)/cancel", cancel_refund, "user")
 route("POST", r"/api/refunds/([0-9a-f]+)/files", upload_file, "user")
@@ -1044,21 +1310,20 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
 
     def security_headers(self):
-        self.send_header("Content-Security-Policy", CSP)
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        h = {"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+             "Referrer-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"}
         if SECURE_COOKIES:
-            self.send_header("Strict-Transport-Security", "max-age=31536000")
+            h["Strict-Transport-Security"] = "max-age=31536000"
+        return h
 
     def send_bytes(self, status, body, ctype, extra=None):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.security_headers()
-        for k, v in (extra or {}).items():
+        merged = self.security_headers()
+        merged.update(extra or {})  # un en-tête fourni remplace celui par défaut (jamais de doublon)
+        for k, v in merged.items():
             self.send_header(k, v)
         self.end_headers()
         if self.command != "HEAD":
@@ -1175,7 +1440,7 @@ class Handler(BaseHTTPRequestHandler):
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 raise ApiError(403, "Origine refusée.")
-            if fn is upload_file:
+            if fn in (upload_file, upload_droits_file):
                 ctx.raw = self.read_raw()
                 ctx.filename = self.headers.get("X-Filename")
             else:

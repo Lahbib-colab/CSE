@@ -75,7 +75,8 @@ async function uploadFile(rid,f){
   if(!r.ok)throw new Error((d&&d.error)||"Envoi impossible ("+r.status+")");
   return d;
 }
-const fileLinks=(r,own)=>(r.files||[]).map(f=>`<span>${"<a href=\"/api/files/"+f.id+"\" target=\"_blank\" rel=\"noopener\">"+esc(f.name)+"</a>"}${own&&r.statut==="pending"?` <button class="link-btn danger" data-act="f-del" data-id="${f.id}" aria-label="Retirer ${esc(f.name)}">×</button>`:""}</span>`).join("<br>");
+const viewBtn=(url,f)=>`<button class="link-btn" data-act="view" data-url="${esc(url)}" data-name="${esc(f.name)}" data-mime="${esc(f.mime)}">${esc(f.name)}</button>`;
+const fileLinks=(r,own)=>(r.files||[]).map(f=>`<span>${viewBtn("/api/files/"+f.id,f)}${own&&r.statut==="pending"?` <button class="link-btn danger" data-act="f-del" data-id="${f.id}" aria-label="Retirer ${esc(f.name)}">×</button>`:""}</span>`).join("<br>");
 function sessionLost(){if(!cur)return;cur=null;closeModal();showLogin();toast("Votre session a expiré. Reconnectez-vous.");}
 function startPolling(){
   clearInterval(pollT);
@@ -139,6 +140,7 @@ const ROUTES={
   panier:{fn:()=>vPanier(),sal:true},
   commandes:{fn:()=>vMesCommandes(),sal:true},
   remboursements:{fn:()=>vRemboursements(),sal:true},
+  droits:{fn:()=>vDroits(),sal:true},
   actualites:{fn:()=>vActus()},
   infos:{fn:()=>vInfos()},
   "admin-bord":{fn:()=>vAdminBord(),admin:true},
@@ -147,12 +149,13 @@ const ROUTES={
   "admin-prestataires":{fn:()=>vAdminPrestataires(),admin:true},
   "admin-articles":{fn:()=>vAdminArticles(),admin:true},
   "admin-salaries":{fn:()=>vAdminSalaries(),admin:true},
+  "admin-droits":{fn:()=>vAdminDroits(),admin:true},
   "admin-contenu":{fn:()=>vAdminContenu(),admin:true},
   "admin-connexions":{fn:()=>vAdminConnexions(),admin:true}
 };
 const NAV=[["accueil","Accueil"],["partenaires","Partenaires"],["boutique","Boutique"],["actualites","Actualités et agenda"],["infos","Infos et contact"]];
-const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"]];
-const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
+const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"],["droits","Mes droits"]];
+const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits et barème"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
 let curRoute="accueil";
 function route(scroll){
   if(!cur)return;
@@ -221,7 +224,7 @@ function vAccueil(){
   const side=adm?`<h3>À traiter</h3><div class="big num">${pending}</div><p class="mute">commande${pending>1?"s":""} en attente · ${db.refunds.filter(r=>r.statut==="pending").length} remboursement(s) à traiter</p>`:budgetBlock(cur);
   const act=adm?`<a class="btn red" href="#admin-commandes">Gérer les commandes</a><a class="btn ghost-w" href="#admin-prestataires">Ajouter un prestataire</a>`
     :`<a class="btn red" href="#boutique">Commander</a><a class="btn ghost-w" href="#partenaires">Voir les partenaires</a>`;
-  return `<section class="hero"><div><h1>Bonjour <em>${esc(first)}</em></h1>
+  return bannerDroits()+`<section class="hero"><div><h1>Bonjour <em>${esc(first)}</em></h1>
     <p>${adm?"Pilotez les partenaires, les articles et les commandes du CSE depuis un seul endroit.":"Commandez chez nos partenaires au tarif CSE. Votre subvention est calculée automatiquement."}</p>
     <div class="hero-actions">${act}</div></div><div class="hero-card">${side}</div></section>
   <div class="tiles">
@@ -384,7 +387,7 @@ function vAdminSalaries(){
   return `<div class="page-head"><div><h2>Gestion des <span>salariés</span></h2><p>Comptes de connexion et budget de subvention annuel.</p></div><button class="btn red" data-act="u-add">Ajouter un salarié</button></div>
   <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Rôle</th><th class="r">Budget utilisé</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
   ${db.users.map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.actif?"":' <span class="pill bad">Désactivé</span>'}</td><td>${esc(u.email)}</td><td>${esc(u.mat||"—")}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
-  <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))+" / "+money(u.plafond)}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
+  <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))+" / "+money(u.plafond)+(u.budgetSource==="bareme"?' <span class="mute" style="font-size:12px">(barème)</span>':"")}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
   <td class="actions"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button>${u.id!==cur.id?`<button class="link-btn" data-act="u-reset" data-id="${u.id}">Réinitialiser le mot de passe</button>`:""}<button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button></td></tr>`).join("")}
   </tbody></table></div><p class="mute" style="margin-top:10px;font-size:13px">Les mots de passe sont stockés sous forme d’empreinte PBKDF2 salée, jamais en clair.</p>`;
 }
@@ -409,8 +412,8 @@ function vAdminConnexions(){
 
 /* ================= Fenêtres et formulaires ================= */
 let yesCb=null;
-function openModal(html){$("modal-body").innerHTML=html;$("modal").hidden=false;const f=$("modal-body").querySelector("input:not([type=checkbox]),select,textarea,button");if(f)try{f.focus();}catch(e){}}
-function closeModal(){$("modal").hidden=true;$("modal-body").innerHTML="";yesCb=null;}
+function openModal(html,wide){$("modal-body").parentElement.classList.toggle("wide",!!wide);$("modal-body").innerHTML=html;$("modal").hidden=false;const f=$("modal-body").querySelector("input:not([type=checkbox]),select,textarea,button");if(f)try{f.focus();}catch(e){}}
+function closeModal(){$("modal-body").parentElement.classList.remove("wide");$("modal").hidden=true;$("modal-body").innerHTML="";yesCb=null;}
 function openConfirm(text,label,cb){
   yesCb=cb;
   openModal(`<h3 id="modal-title">Confirmation</h3><p style="margin-bottom:18px">${esc(text)}</p><div class="row-actions"><button class="btn red" data-yes>${esc(label)}</button><button class="btn ghost" data-close>Annuler</button></div>`);
@@ -894,9 +897,127 @@ function forcePassword(){
   const c=$("modal-body").querySelector("[data-close]");
   if(c){c.textContent="Se déconnecter";c.removeAttribute("data-close");c.addEventListener("click",()=>{forced=false;logout();});}
 }
+
+/* ================= Droits au CSE : situation, justificatifs, barème ================= */
+const SIT={seul:"Seul(e)",marie:"Marié(e)",pacse:"Pacsé(e)",concubin:"Concubin(e) / union libre"};
+const DPILL={validated:["ok","Validé"],pending:["","En vérification"],refused:["bad","Refusé"],missing:["bad","À fournir"]};
+const ETAT={validated:["ok","Dossier validé"],pending:["","En cours de vérification"],incomplete:["bad","Dossier à compléter"]};
+const KIND_HELP={famille:"Livret de famille (pages parents et enfants) ou attestation d’enregistrement du PACS.",domicile:"Facture récente (électricité, eau, internet…) ou quittance de loyer de moins de 3 mois.",paie:"Dernière fiche de paie : la classification (ex. C6) doit être lisible."};
+const dpill=st=>{const p=DPILL[st]||["",st];return `<span class="pill ${p[0]}">${p[1]}</span>`;};
+const kg=n=>{const m=/^([A-I])(\d+)$/.exec(n||"");return m?"groupe "+m[1]+", classe "+m[2]:"";};
+function openViewer(url,name,mime){
+  const pdf=mime==="application/pdf";
+  const body=pdf?`<iframe class="viewer" src="${esc(url)}" title="${esc(name)}"></iframe>`:`<div class="viewer img"><img src="${esc(url)}" alt="${esc(name)}"></div>`;
+  openModal(`<h3 id="modal-title">${esc(name)}</h3>${body}<div class="row-actions"><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a><button class="btn red" data-close>Fermer</button></div>${pdf?'<p class="mute" style="font-size:13px;margin-top:8px">Si le document ne s’affiche pas (certains téléphones n’affichent que la première page), utilisez « Ouvrir dans un nouvel onglet ».</p>':""}`,true);
+}
+function estBlock(d){
+  const e=d.estimation;
+  if(!e)return `<p class="mute">Le budget sera calculé dès que votre situation et votre classification seront renseignées, selon le barème du CSE.</p>`;
+  return `<div class="table-wrap"><table style="min-width:320px"><tbody>
+  <tr><td>Budget de base (${esc(kg(d.classif))})</td><td class="r num">${money(e.base)}</td></tr>
+  ${e.couple?`<tr><td>Supplément couple</td><td class="r num">${money(e.couple)}</td></tr>`:""}
+  ${d.enfants?`<tr><td>Enfants à charge (${d.enfants}${e.enfants?"":" · non pris en compte"})</td><td class="r num">${money(e.enfants)}</td></tr>`:""}
+  <tr><td><b>Budget annuel selon le barème</b></td><td class="r num"><b>${money(e.total)}</b></td></tr></tbody></table></div>`;
+}
+function vDroits(){
+  const u=cur,d=u.droits||{requis:[],docs:[]},et=ETAT[d.etat]||ETAT.incomplete,decl=!!(d.situation&&d.classif);
+  const rows=d.requis.map(q=>{
+    const docs=d.docs.filter(x=>x.kind===q.kind);
+    return `<div class="panel" style="margin-bottom:12px"><h3>${esc(q.label)} ${dpill(q.statut)}</h3><p class="hint">${esc(KIND_HELP[q.kind])}</p>
+    ${docs.map(x=>`<div style="margin:6px 0">${viewBtn("/api/dfiles/"+x.id,x)} ${dpill(x.statut)}${x.note?` <span class="mute">— ${esc(x.note)}</span>`:""}${x.statut!=="validated"?` <button class="link-btn danger" data-act="d-del" data-id="${x.id}" aria-label="Retirer ${esc(x.name)}">×</button>`:""}</div>`).join("")}
+    ${docs.length<4?`<button class="btn small" data-act="d-add" data-k="${q.kind}">Ajouter un fichier (PDF, JPEG, PNG)</button>`:""}</div>`;}).join("");
+  return `<div class="page-head"><div><h2>Mes <span>droits</span></h2><p>Votre situation et vos justificatifs déterminent votre budget de subvention annuel.</p></div><button class="btn red" data-act="d-decl">${decl?"Modifier ma situation":"Renseigner ma situation"}</button></div>
+  <div class="panel" style="margin-bottom:16px"><h3>Ma déclaration <span class="pill ${et[0]}">${et[1]}</span></h3>
+  ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
+  ${estBlock(d)}
+  <p class="mute" style="font-size:13px">${d.etat==="validated"?"Votre budget actuel est celui du barème.":"Tant que le dossier n’est pas validé, votre budget reste celui fixé provisoirement par le CSE : "+money(u.plafondManuel)+"."}${db.bareme.requireDossier&&d.etat!=="validated"?" <b>Les commandes et remboursements sont bloqués tant que le dossier n’est pas validé.</b>":""}</p></div>
+  ${decl?`<div class="section-title"><h3>Justificatifs à fournir</h3></div>${rows}`:""}`;
+}
+function declForm(u,d,adminMode){
+  const dd=d||{};
+  openForm({title:adminMode?"Droits de "+u.nom:"Ma situation",values:{situation:dd.situation||"seul",enfants:dd.enfants||0,classif:dd.classif||""},fields:[
+    {k:"situation",label:"Situation familiale",type:"select",options:Object.keys(SIT).map(k=>({v:k,l:SIT[k]}))},
+    {k:"enfants",label:"Enfants à charge",type:"number",req:1,hint:"Nombre entier."},
+    {k:"classif",label:"Classification (fiche de paie)",req:1,ph:"Ex. C6",hint:"Convention collective de la métallurgie : lettre du groupe (A à I) + classe (1 à 18). Technicien : C6."}],
+    onSave(v){
+      if(!Number.isInteger(v.enfants))return "Le nombre d’enfants doit être un entier.";
+      const body={situation:v.situation,enfants:v.enfants,classif:v.classif};
+      return save("PUT",adminMode?"/api/users/"+u.id+"/droits":"/api/me/droits",body,"Situation enregistrée");
+    }});
+}
+let dKind=null;
+async function uploadDroits(kind,f){
+  let r;
+  try{r=await fetch("/api/droits/files/"+kind,{method:"POST",credentials:"same-origin",headers:{"X-CSE":"1","Content-Type":"application/octet-stream","X-Filename":encodeURIComponent(f.name)},body:f});}
+  catch(e){throw new Error("Connexion au serveur impossible.");}
+  let x=null;try{x=await r.json();}catch(e){}
+  if(!r.ok)throw new Error((x&&x.error)||"Envoi impossible ("+r.status+")");
+  return x;
+}
+function bannerDroits(){
+  if(isAdmin()||!cur.droits||cur.droits.etat==="validated")return "";
+  const d=cur.droits,t=d.etat==="pending"?"Votre dossier de droits est en cours de vérification par le CSE.":"Complétez votre dossier de droits (situation et justificatifs) pour que votre budget soit calculé.";
+  return `<div class="error" style="background:var(--soft);border-color:var(--line);color:var(--ink);margin-bottom:14px">${t} <a href="#droits">Mes droits</a></div>`;
+}
+function vAdminDroits(){
+  const b=db.bareme,sal=db.users.filter(u=>u.role==="salarie");
+  const queue=sal.filter(u=>u.droits&&u.droits.docs.length);
+  const todo=sal.filter(u=>u.droits&&u.droits.etat!=="validated");
+  return `<div class="page-head"><div><h2>Droits et <span>barème</span></h2><p>Vérifiez les justificatifs et fixez le budget annuel selon la classification et la situation familiale.</p></div><button class="btn red" data-act="b-edit">Modifier le barème</button></div>
+  <div class="panel" style="margin-bottom:16px"><h3>Barème annuel</h3>
+  <div class="table-wrap"><table style="min-width:380px"><thead><tr><th>Classification (métallurgie)</th><th class="r">Budget de base</th></tr></thead><tbody>
+  ${b.tiers.map(t=>`<tr><td>Classes ${t.cmin} à ${t.cmax}</td><td class="r num">${money(t.base)}</td></tr>`).join("")}
+  <tr><td>Supplément couple (marié, pacsé, concubin)</td><td class="r num">+ ${money(b.couple)}</td></tr>
+  <tr><td>Par enfant à charge (jusqu’à ${b.enfantMax})</td><td class="r num">+ ${money(b.enfant)}</td></tr></tbody></table></div>
+  <p class="mute" style="font-size:13px">Dossier obligatoire pour commander ou demander un remboursement : <b>${b.requireDossier?"oui":"non"}</b>. Les montants sont à ajuster selon la décision du CSE.</p></div>
+  <div class="section-title"><h3>Dossiers des salariés (${todo.length} à traiter)</h3></div>
+  <div class="table-wrap"><table><thead><tr><th>Salarié</th><th>Déclaration</th><th>Justificatifs</th><th>État</th><th class="r">Budget</th><th></th></tr></thead><tbody>
+  ${sal.map(u=>{const d=u.droits||{requis:[],docs:[]},et=ETAT[d.etat]||ETAT.incomplete;
+    return `<tr><td><b>${esc(u.nom)}</b><br><span class="mute">${esc(u.mat||"")}</span></td>
+    <td>${d.situation?esc(SIT[d.situation])+" · "+d.enfants+" enf.<br>Classif. <b>"+esc(d.classif)+"</b>":'<span class="mute">Non renseignée</span>'}</td>
+    <td>${d.docs.map(x=>`<div style="margin-bottom:4px">${esc(({famille:"Famille",domicile:"Domicile",paie:"Paie"})[x.kind])} : ${viewBtn("/api/dfiles/"+x.id,x)} ${dpill(x.statut)}${x.statut!=="validated"?` <button class="link-btn" data-act="d-ok" data-id="${x.id}">Valider</button>`:""}${x.statut!=="refused"?` <button class="link-btn danger" data-act="d-no" data-id="${x.id}">Refuser</button>`:""}${x.note?`<br><span class="mute">${esc(x.note)}</span>`:""}</div>`).join("")||'<span class="mute">Aucun</span>'}</td>
+    <td><span class="pill ${et[0]}">${et[1]}</span></td>
+    <td class="r num">${money(u.plafond)}<br><span class="mute" style="font-size:12px">${u.budgetSource==="bareme"?"barème":"provisoire"}</span></td>
+    <td class="actions"><button class="link-btn" data-act="d-set" data-id="${u.id}">Modifier</button></td></tr>`;}).join("")||'<tr><td colspan="6" class="empty">Aucun salarié.</td></tr>'}
+  </tbody></table></div>`;
+}
+function baremeForm(){
+  const b=db.bareme;
+  const tiers=b.tiers.map(t=>`${t.cmin}-${t.cmax}:${t.base}`).join("\n");
+  openForm({title:"Barème des subventions",values:{tiers,couple:b.couple,enfant:b.enfant,enfantMax:b.enfantMax,requireDossier:b.requireDossier},fields:[
+    {k:"tiers",label:"Tranches de classes (une par ligne)",type:"textarea",req:1,hint:"Format « classe min - classe max : montant en € ». Ex. 1-6:300 puis 7-10:250. Les classes vont de 1 à 18."},
+    {k:"couple",label:"Supplément couple (€)",type:"number",req:1},
+    {k:"enfant",label:"Supplément par enfant (€)",type:"number",req:1},
+    {k:"enfantMax",label:"Enfants pris en compte (maximum)",type:"number",req:1},
+    {k:"requireDossier",label:"Dossier validé obligatoire pour commander et demander un remboursement",type:"checkbox"}],
+    onSave(v){
+      const tl=[];
+      for(const ln of v.tiers.split(/\n/).map(x=>x.trim()).filter(Boolean)){
+        const m=/^(\d{1,2})\s*-\s*(\d{1,2})\s*:\s*([\d.,]+)$/.exec(ln);
+        if(!m)return "Ligne invalide : « "+ln+" ». Format attendu : 1-6:300";
+        tl.push({cmin:+m[1],cmax:+m[2],base:parseFloat(m[3].replace(",","."))});
+      }
+      return save("PUT","/api/bareme",{tiers:tl,couple:v.couple,enfant:v.enfant,enfantMax:Math.round(v.enfantMax),requireDossier:v.requireDossier},"Barème enregistré");
+    }});
+}
+function reviewForm(id,ok){
+  const f=db.users.flatMap(u=>(u.droits?u.droits.docs:[])).find(x=>x.id===id);
+  if(ok){act("PUT","/api/dfiles/"+id+"/review",{statut:"validated"},"Justificatif validé");return;}
+  openForm({title:"Refuser « "+(f?f.name:"")+" »",values:{note:""},fields:[{k:"note",label:"Motif (affiché au salarié)",req:1,ph:"Ex. Document illisible, page manquante"}],
+    onSave(v){return save("PUT","/api/dfiles/"+id+"/review",{statut:"refused",note:v.note},"Justificatif refusé");}});
+}
+
 const A={
   "exp-csv"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersCsv(l),exportName("csv"));},
   "exp-pdf"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersPdf(l),exportName("pdf"));},
+  view(d){openViewer(d.url,d.name,d.mime);},
+  "d-decl"(){declForm(cur,cur.droits,false);},
+  "d-add"(d){dKind=d.k;const i=$("d-file");i.value="";i.click();},
+  "d-del"(d){openConfirm("Retirer ce justificatif ?","Retirer",()=>{act("DELETE","/api/dfiles/"+d.id,undefined,"Justificatif retiré");});},
+  "d-ok"(d){reviewForm(d.id,true);},
+  "d-no"(d){reviewForm(d.id,false);},
+  "d-set"(d){const u=byId(db.users,d.id);declForm(u,u.droits,true);},
+  "b-edit"(){baremeForm();},
   chip(d){ui[d.k]=d.v;refresh();},
   offers(d){ui.sp=d.id;ui.scat="";ui.sq="";go("boutique");},
   qty(d){ui.qty[d.id]=Math.max(1,Math.min(20,(ui.qty[d.id]||1)+(+d.d)));refresh();},
@@ -986,6 +1107,12 @@ $("r-file").addEventListener("change",async e=>{
   const rr=byId(db.refunds,rid),err=checkFiles([f],((rr&&rr.files)||[]).length);
   if(err){toast(err);return;}
   try{await uploadFile(rid,f);await reload();renderChrome();render();toast("Pièce jointe ajoutée");}catch(x){toast(x.message);}
+});
+$("d-file").addEventListener("change",async e=>{
+  const f=e.target.files&&e.target.files[0],k=dKind;e.target.value="";
+  if(!f||!k)return;
+  const err=checkFiles([f],0);if(err){toast(err);return;}
+  try{await uploadDroits(k,f);await reload();renderChrome();render();toast("Justificatif envoyé");}catch(x){toast(x.message);}
 });
 $("forgot").addEventListener("click",()=>{
   const m=$("forgot-msg"),c=[CONFIG.contactEmail,CONFIG.contactTel].filter(Boolean).join(" · ");

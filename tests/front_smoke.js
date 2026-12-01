@@ -19,7 +19,7 @@ function makeClient(email, pw) {
     document: { getElementById: () => stub(), addEventListener() {}, hidden: false },
     window: { addEventListener() {}, scrollTo() {} }, location: { hash: '' }, navigator: {} };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,adminOrders,ordersCsv,ordersPdf,uploadFile,checkFiles,fileLinks,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,adminOrders,ordersCsv,ordersPdf,uploadFile,checkFiles,fileLinks,uploadDroits,openViewer,vDroits,vAdminDroits,bannerDroits,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
   return ctx.__x;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -73,6 +73,18 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   ok(c.fileLinks(rf, true).includes('/api/files/' + rf.files[0].id), 'lien de la pièce affiché');
   let bad = false; try { await c.uploadFile(rr.id, new File(['MZ-pas-un-pdf'], 'faux.pdf')); } catch (e) { bad = true; } ok(bad, 'faux PDF refusé par le serveur');
   await a.reload(); ok(a.db.refunds.find(x => x.id === rr.id).files.length === 1, "l'admin voit la pièce jointe");
+  // droits : déclaration, justificatifs, validation, barème
+  ok(c.bannerDroits().includes('#droits'), 'bandeau « dossier à compléter »');
+  await c.api('PUT', '/api/me/droits', { situation: 'pacse', enfants: 1, classif: 'C6' }); await c.reload();
+  ok(c.vDroits().includes('Livret de famille') && c.vDroits().includes('Dernière fiche de paie') && !c.vDroits().includes('Justificatif de domicile'), 'pièces demandées : famille + paie');
+  const d1 = await c.uploadDroits('famille', new File(['%PDF-1.4\n%%EOF'], 'pacs.pdf'));
+  const d2 = await c.uploadDroits('paie', new File(['%PDF-1.4\n%%EOF'], 'paie.pdf'));
+  let wrong = false; try { await c.uploadDroits('domicile', new File(['%PDF-1.4\n%%EOF'], 'dom.pdf')); } catch (e) { wrong = true; } ok(wrong, 'justificatif non demandé refusé');
+  await c.reload(); ok(c.vDroits().includes('data-act="view"') && c.vDroits().includes('En vérification'), 'visualiseur proposé, dossier en vérification');
+  await a.reload(); ok(a.vAdminDroits().includes('Camille') && a.vAdminDroits().includes('data-act="d-ok"'), 'file de vérification côté admin');
+  await a.api('PUT', '/api/dfiles/' + d1.id + '/review', { statut: 'validated' }); await a.api('PUT', '/api/dfiles/' + d2.id + '/review', { statut: 'validated' });
+  await c.reload(); ok(c.cur.droits.etat === 'validated' && c.cur.plafond === 300 + 100 + 75 && c.cur.budgetSource === 'bareme', 'budget calculé par le barème (475 €)');
+  ok(c.fileLinks({ files: [{ id: 'x', name: 'a.pdf', mime: 'application/pdf' }], statut: 'validated' }, false).includes('data-act="view"'), 'pièces de remboursement ouvrables dans le site');
   // réinitialisation du mot de passe
   const emp = a.db.users.find(u => u.email.startsWith('mehdi'));
   const rs = await a.api('POST', '/api/users/' + emp.id + '/reset', {});
