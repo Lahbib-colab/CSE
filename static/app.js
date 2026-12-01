@@ -350,12 +350,12 @@ function vAdminBord(){
 }
 function vAdminCommandes(){
   const q=ui.oq.toLowerCase();
-  const list=db.orders.filter(o=>(!ui.ost||o.statut===ui.ost)&&(!q||(o.ref+" "+userName(o.userId)+" "+o.lines.map(l=>l.nom+" "+(l.partner||"")).join(" ")).toLowerCase().includes(q))).sort((a,b)=>b.ref.localeCompare(a.ref));
+  const list=adminOrders();
   const T=totals(list.reduce((a,o)=>a.concat(o.lines),[]));
   return `<div class="page-head"><div><h2>Gestion des <span>commandes</span></h2><p>Modifiez le statut de chaque commande salarié.</p></div></div>
   <div class="toolbar"><input type="search" id="oq" data-bind="oq" value="${esc(ui.oq)}" placeholder="Référence, salarié, article, prestataire" aria-label="Rechercher une commande">
   <select id="ost" data-bind="ost" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(STATUS).map(s=>`<option value="${s}"${ui.ost===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select>
-  <span class="grow"></span><a class="btn ghost small" href="/api/export/orders.csv" download>Exporter en CSV</a></div>
+  <span class="grow"></span><button class="btn ghost small" data-act="exp-csv">Exporter en CSV</button><button class="btn small" data-act="exp-pdf">Exporter en PDF</button></div>
   <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Subvention</th><th>Statut</th></tr></thead><tbody>
   ${list.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span><br><span class="mute">${o.date?esc(fmtStamp(o.date)):"Import tableur"}</span></td>
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
@@ -401,7 +401,7 @@ function vAdminContenu(){
   <div class="table-wrap"><table style="min-width:520px"><tbody>${db[k].map(n=>{const cc=c.cols(n);return `<tr><td><b>${esc(cc[0])}</b></td><td>${esc(cc[1])}</td><td class="actions"><button class="link-btn" data-act="c-edit" data-c="${k}" data-id="${n.id}">Modifier</button><button class="link-btn danger" data-act="c-del" data-c="${k}" data-id="${n.id}">Supprimer</button></td></tr>`;}).join("")||'<tr><td class="empty">Rien pour le moment.</td></tr>'}</tbody></table></div></div>`;}).join("")}`;
 }
 function vAdminConnexions(){
-  return `<div class="page-head"><div><h2>Journal des <span>connexions</span></h2><p>Les 20 dernières tentatives de connexion.</p></div><a class="btn ghost" href="/api/export/orders.csv" download>Exporter les commandes (CSV)</a></div>
+  return `<div class="page-head"><div><h2>Journal des <span>connexions</span></h2><p>Les 20 dernières tentatives de connexion.</p></div></div>
   <div class="table-wrap"><table style="min-width:480px"><thead><tr><th>Date</th><th>E-mail saisi</th><th>Résultat</th></tr></thead><tbody>
   ${db.logins.slice(0,20).map(l=>`<tr><td>${esc(fmtStamp(l.at))}</td><td>${esc(l.email)}</td><td><span class="pill ${l.ok?"ok":"bad"}">${l.ok?"Réussie":"Refusée"}</span></td></tr>`).join("")||'<tr><td colspan="3" class="empty">Aucune tentative enregistrée.</td></tr>'}</tbody></table></div>
   <p class="mute" style="margin-top:10px;font-size:13px">Après 5 échecs en 10 minutes pour une même adresse, les connexions sont temporairement bloquées.</p>`;
@@ -716,6 +716,164 @@ function importModal(){
   });
 }
 
+/* ================= Export des commandes (CSV et PDF) ================= */
+let dlApi=null;
+function adminOrders(){
+  const q=ui.oq.toLowerCase();
+  return db.orders.filter(o=>(!ui.ost||o.statut===ui.ost)&&(!q||(o.ref+" "+userName(o.userId)+" "+o.lines.map(l=>l.nom+" "+(l.partner||"")).join(" ")).toLowerCase().includes(q))).sort((a,b)=>b.ref.localeCompare(a.ref));
+}
+const num2=n=>(Math.round(n*100)/100).toFixed(2).replace(".",",");
+const eurTxt=n=>{const s=(Math.round(Math.abs(n)*100)/100).toFixed(2),p=s.split(".");return (n<0?"-":"")+p[0].replace(/\B(?=(\d{3})+(?!\d))/g," ")+","+p[1]+" €";};
+const orderDate=o=>o.date?fmtStamp(o.date):"Import tableur";
+const orderWho=o=>{const u=byId(db.users,o.userId);return u?u.nom:"Salarié supprimé";};
+function ordersCsv(list){
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const head=["Référence","Date","Statut","Nom du salarié","Matricule","Prestataire","Article","Quantité souhaitée","Prix unitaire CSE (€)","Total CSE (€)","Prix unitaire public (€)","Subvention CSE (€)"];
+  const rows=[];let tq=0,tc=0,ts=0;
+  list.forEach(o=>{const u=byId(db.users,o.userId)||{};o.lines.forEach(l=>{
+    const tot=l.pu*l.qte,sub=(l.pup-l.pu)*l.qte;tq+=l.qte;tc+=tot;ts+=sub;
+    rows.push([o.ref,orderDate(o),STATUS[o.statut]||o.statut,orderWho(o),u.mat||"",l.partner||"",l.nom,l.qte,num2(l.pu),num2(tot),num2(l.pup),num2(sub)]);});});
+  rows.push(["TOTAL","","","","","","",tq,"",num2(tc),"",num2(ts)]);
+  return "﻿"+[head].concat(rows).map(r=>r.map(q).join(";")).join("\r\n");
+}
+/* --- PDF minimal sans bibliothèque (Helvetica, A4 paysage) --- */
+const HW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+function cw(ch,bold){
+  let c=ch.charCodeAt(0);
+  if(c<32||c>126){const b=ch.normalize("NFD").charCodeAt(0);c=(b>=32&&b<=126)?b:-1;}
+  return (c<0?556:HW[c-32])*(bold?1.06:1);
+}
+const tw=(s,size,bold)=>{let w=0;for(const ch of s)w+=cw(ch,bold);return w*size/1000;};
+const WINANSI={"€":0x80,"…":0x85,"‘":0x91,"’":0x92,"“":0x93,"”":0x94,"–":0x96,"—":0x97};
+function pdfByte(ch){
+  const c=ch.charCodeAt(0);
+  if(c>=32&&c<=126)return c;
+  if(c>=160&&c<=255)return c;
+  if(c===0x202f||c===0x2009)return 32;
+  return WINANSI[ch]!==undefined?WINANSI[ch]:63;
+}
+function wrapText(s,size,maxW,bold){
+  const words=String(s).split(/\s+/).filter(Boolean),lines=[];let cur="";
+  for(const w of words){const t=cur?cur+" "+w:w;if(!cur||tw(t,size,bold)<=maxW)cur=t;else{lines.push(cur);cur=w;}}
+  if(cur)lines.push(cur);
+  if(!lines.length)lines.push("");
+  const out=[];
+  lines.forEach(l=>{if(tw(l,size,bold)<=maxW){out.push(l);return;}let c="";for(const ch of l){if(tw(c+ch,size,bold)>maxW){out.push(c);c=ch;}else c+=ch;}if(c)out.push(c);});
+  return out;
+}
+class Pdf{
+  constructor(w,h){this.w=w;this.h=h;this.pages=[];this.cur=null;this.title="Document";this.newPage();}
+  newPage(){this.cur=[];this.pages.push(this.cur);}
+  hex(s){let o="";for(const ch of String(s))o+=pdfByte(ch).toString(16).padStart(2,"0");return o;}
+  text(x,y,s,size,o){
+    o=o||{};if(s===""||s==null)return;
+    const bold=!!o.bold,w=tw(String(s),size,bold),c=o.color||[0,0,0];
+    if(o.align==="right")x-=w;else if(o.align==="center")x-=w/2;
+    this.cur.push(c.join(" ")+" rg BT /"+(bold?"F2":"F1")+" "+size+" Tf "+x.toFixed(2)+" "+y.toFixed(2)+" Td <"+this.hex(s)+"> Tj ET");
+  }
+  line(x1,y1,x2,y2,wd,c){this.cur.push((c||[0.8,0.8,0.8]).join(" ")+" RG "+(wd||0.5)+" w "+x1.toFixed(2)+" "+y1.toFixed(2)+" m "+x2.toFixed(2)+" "+y2.toFixed(2)+" l S");}
+  rect(x,y,w,h,c){this.cur.push(c.join(" ")+" rg "+x.toFixed(2)+" "+y.toFixed(2)+" "+w.toFixed(2)+" "+h.toFixed(2)+" re f");}
+  build(){
+    const n=this.pages.length,objs=[];
+    objs[1]="<< /Type /Catalog /Pages 2 0 R >>";
+    objs[2]="<< /Type /Pages /Kids ["+this.pages.map((_,i)=>(6+2*i)+" 0 R").join(" ")+"] /Count "+n+" >>";
+    objs[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
+    objs[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>";
+    this.pages.forEach((p,i)=>{
+      const st=p.join("\n");
+      objs[5+2*i]="<< /Length "+st.length+" >>\nstream\n"+st+"\nendstream";
+      objs[6+2*i]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+this.w+" "+this.h+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents "+(5+2*i)+" 0 R >>";
+    });
+    let out="%PDF-1.4\n";const offs=[];
+    for(let i=1;i<objs.length;i++){offs[i]=out.length;out+=i+" 0 obj\n"+objs[i]+"\nendobj\n";}
+    const xr=out.length;
+    out+="xref\n0 "+objs.length+"\n0000000000 65535 f \n";
+    for(let i=1;i<objs.length;i++)out+=String(offs[i]).padStart(10,"0")+" 00000 n \n";
+    out+="trailer\n<< /Size "+objs.length+" /Root 1 0 R /Info << /Title <"+this.hex(this.title)+"> >> >>\nstartxref\n"+xr+"\n%%EOF\n";
+    const u=new Uint8Array(out.length);for(let i=0;i<out.length;i++)u[i]=out.charCodeAt(i)&255;
+    return new Blob([u],{type:"application/pdf"});
+  }
+}
+function ordersPdf(list){
+  const W=842,H=595,M=36,BOT=46,R=W-M,LH=11;
+  const RED=[0.784,0.063,0.18],GRAY=[0.93,0.93,0.93],PINK=[0.99,0.9,0.91],INK=[0.08,0.08,0.08],MUTE=[0.4,0.4,0.4];
+  const X={art:M+10,prov:M+320,qte:M+540,pu:M+620,tot:M+700,sub:R-6};
+  const stamp=new Date().toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
+  const pdf=new Pdf(W,H);pdf.title="Commandes du CSE";
+  let tq=0,tc=0,ts=0;
+  list.forEach(o=>o.lines.forEach(l=>{tq+=l.qte;tc+=l.pu*l.qte;ts+=(l.pup-l.pu)*l.qte;}));
+  const filt=[ui.ost?"statut : "+STATUS[ui.ost]:"",ui.oq?"recherche : « "+ui.oq+" »":""].filter(Boolean).join(" · ");
+  let y=H-M;
+  const colHead=()=>{
+    pdf.rect(M,y-16,W-2*M,16,GRAY);const t=y-11.5,o={bold:1,color:INK};
+    pdf.text(X.art,t,"Article",8,o);pdf.text(X.prov,t,"Prestataire",8,o);
+    pdf.text(X.qte,t,"Qté souhaitée",8,Object.assign({align:"right"},o));pdf.text(X.pu,t,"Prix unitaire CSE",8,Object.assign({align:"right"},o));
+    pdf.text(X.tot,t,"Total CSE",8,Object.assign({align:"right"},o));pdf.text(X.sub,t,"Subvention",8,Object.assign({align:"right"},o));
+    y-=22;
+  };
+  const startPage=first=>{
+    if(!first){pdf.newPage();y=H-M;}
+    else{
+      pdf.text(M,y-14,"Commandes du CSE",18,{bold:1,color:RED});
+      pdf.text(R,y-14,"Exporté le "+stamp,9,{align:"right",color:MUTE});
+      y-=26;
+      if(filt){pdf.text(M,y-2,"Filtres : "+filt,9,{color:MUTE});y-=14;}
+      pdf.text(M,y-2,list.length+" commande"+(list.length>1?"s":"")+"  ·  Quantité totale : "+tq+"  ·  Total CSE : "+eurTxt(tc)+"  ·  Subvention CSE : "+eurTxt(ts),10,{bold:1,color:INK});
+      y-=22;
+    }
+    colHead();
+  };
+  startPage(true);
+  const cap=H-2*M-60;
+  list.forEach(o=>{
+    const u=byId(db.users,o.userId)||{},t=totals(o.lines);
+    const rows=o.lines.map(l=>({l,art:wrapText(l.nom,9,X.prov-X.art-10,false),prov:wrapText(l.partner||"",9,X.qte-X.prov-60,false)}));
+    const hs=rows.map(r=>Math.max(r.art.length,r.prov.length)*LH+5);
+    const need=20+hs.reduce((a,b)=>a+b,0);
+    const head=cont=>{
+      pdf.rect(M,y-16,W-2*M,16,PINK);
+      pdf.text(M+4,y-11.5,o.ref+"   "+orderWho(o)+(u.mat?" ("+u.mat+")":"")+"   "+orderDate(o)+"   "+(STATUS[o.statut]||o.statut)+(cont?"   (suite)":""),9,{bold:1,color:INK});
+      pdf.text(R-6,y-11.5,"Total commande : "+eurTxt(t.cse),9,{bold:1,align:"right",color:RED});
+      y-=20;
+    };
+    if(y-(20+hs[0])<BOT||(need<=cap&&y-need<BOT))startPage(false);
+    head(false);
+    rows.forEach((r,i)=>{
+      if(y-hs[i]<BOT){startPage(false);head(true);}
+      const l=r.l,top=y-9;
+      r.art.forEach((s,k)=>pdf.text(X.art,top-k*LH,s,9,{color:INK}));
+      r.prov.forEach((s,k)=>pdf.text(X.prov,top-k*LH,s,9,{color:MUTE}));
+      pdf.text(X.qte,top,String(l.qte),9,{align:"right",color:INK});
+      pdf.text(X.pu,top,eurTxt(l.pu),9,{align:"right",color:INK});
+      pdf.text(X.tot,top,eurTxt(l.pu*l.qte),9,{align:"right",bold:1,color:INK});
+      pdf.text(X.sub,top,eurTxt((l.pup-l.pu)*l.qte),9,{align:"right",color:INK});
+      y-=hs[i];pdf.line(M+4,y+2,R-4,y+2,0.4);
+    });
+    y-=6;
+  });
+  if(y-26<BOT)startPage(false);
+  pdf.rect(M,y-18,W-2*M,18,RED);
+  const w={bold:1,color:[1,1,1]};
+  pdf.text(M+10,y-12.5,"TOTAL",9,w);
+  pdf.text(X.qte,y-12.5,String(tq),9,Object.assign({align:"right"},w));
+  pdf.text(X.tot,y-12.5,eurTxt(tc),9,Object.assign({align:"right"},w));
+  pdf.text(X.sub,y-12.5,eurTxt(ts),9,Object.assign({align:"right"},w));
+  pdf.pages.forEach((p,i)=>{pdf.cur=p;pdf.text(M,24,"Commandes du CSE · exporté le "+stamp,8,{color:MUTE});pdf.text(R,24,"Page "+(i+1)+" / "+pdf.pages.length,8,{align:"right",color:MUTE});});
+  return pdf.build();
+}
+async function saveFile(data,filename){
+  if(dlApi){
+    try{await dlApi.save({filename,data});toast("Fichier enregistré : "+filename);}
+    catch(e){if(!e||e.code!=="declined")toast("Enregistrement impossible : "+((e&&e.message)||"refusé"));}
+    return;
+  }
+  const blob=data instanceof Blob?data:new Blob([data],{type:"text/csv;charset=utf-8"});
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=filename;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},1500);
+}
+const exportName=ext=>"commandes-cse-"+todayStr()+"."+ext;
+
 /* ================= Actions ================= */
 function addToCart(id,n){const c=cart.find(x=>x.itemId===id);if(c)c.qte+=n;else cart.push({itemId:id,qte:n});saveCart();}
 let attachRid=null,forced=false;
@@ -737,6 +895,8 @@ function forcePassword(){
   if(c){c.textContent="Se déconnecter";c.removeAttribute("data-close");c.addEventListener("click",()=>{forced=false;logout();});}
 }
 const A={
+  "exp-csv"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersCsv(l),exportName("csv"));},
+  "exp-pdf"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersPdf(l),exportName("pdf"));},
   chip(d){ui[d.k]=d.v;refresh();},
   offers(d){ui.sp=d.id;ui.scat="";ui.sq="";go("boutique");},
   qty(d){ui.qty[d.id]=Math.max(1,Math.min(20,(ui.qty[d.id]||1)+(+d.d)));refresh();},

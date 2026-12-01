@@ -25,6 +25,12 @@ Avec Docker :
     docker build -t cse-site .
     docker run -d -p 8080:8080 -v cse-data:/data -e CSE_SECURE_COOKIES=1 cse-site
 
+## Export des commandes
+
+Page **Commandes** (administrateur) : boutons **Exporter en CSV** et **Exporter en PDF**. L'export suit les filtres affichés (statut, recherche).
+Contenu : référence, date, statut, nom et matricule du salarié, prestataire, article, **quantité souhaitée**, prix unitaire CSE, **total CSE**, prix public et subvention, avec le total général.
+Le CSV (séparateur « ; », UTF-8) s'ouvre directement dans Excel ; le PDF (A4 paysage) détaille chaque commande ligne par ligne.
+
 ## Mots de passe oubliés
 
 Il n'y a pas d'envoi d'e-mail : sur l'écran de connexion, « Mot de passe oublié ? » invite à contacter le CSE.

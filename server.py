@@ -7,10 +7,8 @@ Démarrage : python3 server.py, puis ouvrir le site : la première visite propos
 le compte administrateur (ou définir CSE_ADMIN_EMAIL et CSE_ADMIN_PASSWORD avant le démarrage).
 """
 import argparse
-import csv
 import hashlib
 import hmac
-import io
 import json
 import math
 import os
@@ -960,23 +958,6 @@ def update_rule(ctx, rtype):
     return {"ok": True}
 
 
-# ----------------------------------------------------------------------------
-# Export
-# ----------------------------------------------------------------------------
-def export_orders(ctx):
-    out = io.StringIO()
-    w = csv.writer(out, delimiter=";", quoting=csv.QUOTE_ALL)
-    w.writerow(["Nom du Salarie", "Matricule", "Reference Commande", "Prestataire", "Nom de l Article", "Quantite",
-                "Prix Unitaire CSE (€)", "Prix Total CSE (€)", "Prix Unitaire Public (€)", "Prix Total Public (€)", "Subvention CSE (€)", "Statut"])
-    q = ("SELECT u.nom, u.mat, o.ref, o.statut, l.partner, l.nom lnom, l.qte, l.pu_c, l.pup_c FROM order_lines l "
-         "JOIN orders o ON o.id=l.order_id JOIN users u ON u.id=o.user_id ORDER BY o.ref, l.id")
-    for r in ctx.conn.execute(q):
-        w.writerow([r["nom"], r["mat"] or "", r["ref"], r["partner"], r["lnom"], r["qte"], "%.2f" % (r["pu_c"] / 100),
-                    "%.2f" % (r["pu_c"] * r["qte"] / 100), "%.2f" % (r["pup_c"] / 100), "%.2f" % (r["pup_c"] * r["qte"] / 100),
-                    "%.2f" % ((r["pup_c"] - r["pu_c"]) * r["qte"] / 100), r["statut"]])
-    return Raw("﻿" + out.getvalue(), "text/csv; charset=utf-8", {"Content-Disposition": 'attachment; filename="commandes-cse.csv"'})
-
-
 class Raw:
     def __init__(self, body, ctype, headers=None):
         self.body, self.ctype, self.headers = body, ctype, headers or {}
@@ -1043,7 +1024,6 @@ route("POST", r"/api/content/([a-z]+)", create_content, "admin")
 route("PUT", r"/api/content/([a-z]+)/([0-9a-f]+)", update_content, "admin")
 route("DELETE", r"/api/content/([a-z]+)/([0-9a-f]+)", delete_content, "admin")
 route("PUT", r"/api/site", update_site, "admin")
-route("GET", r"/api/export/orders\.csv", export_orders, "admin")
 
 STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}

@@ -174,7 +174,7 @@ class ApiTests(unittest.TestCase):
         c = self.sal()
         for m, p, b in [("POST", "/api/partners", {}), ("PUT", "/api/site", {}), ("POST", "/api/users", {}),
                         ("POST", "/api/import", {"rows": []}), ("PUT", "/api/rules/sport", {}),
-                        ("GET", "/api/export/orders.csv", None), ("POST", "/api/content/news", {})]:
+                        ("POST", "/api/content/news", {})]:
             self.assertEqual(c.call(m, p, b)[0], 403, p)
 
     def test_employee_cannot_touch_others_orders(self):
@@ -440,15 +440,6 @@ class ApiTests(unittest.TestCase):
         ugc = [i for i in db["items"] if i["nom"].startswith("Place de cinéma UGC")][0]
         self.assertEqual((ugc["pu"], ugc["stock"]), (7.0, "rupture"))
         a.call("PUT", "/api/items/" + ugc["id"], {"pu": 8, "stock": "ok"})
-
-    def test_export_csv(self):
-        a = self.admin()
-        st, body, r = a.call("GET", "/api/export/orders.csv", raw=True)
-        self.assertEqual(st, 200)
-        self.assertIn("text/csv", r.getheader("Content-Type"))
-        txt = body.decode("utf-8")
-        self.assertTrue(txt.startswith("﻿\"Nom du Salarie\""))
-        self.assertIn("Jeff de Bruges", txt)
 
     def test_malformed_requests(self):
         a = self.admin()

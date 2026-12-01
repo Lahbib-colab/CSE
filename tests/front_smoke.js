@@ -19,7 +19,7 @@ function makeClient(email, pw) {
     document: { getElementById: () => stub(), addEventListener() {}, hidden: false },
     window: { addEventListener() {}, scrollTo() {} }, location: { hash: '' }, navigator: {} };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,uploadFile,checkFiles,fileLinks,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,adminOrders,ordersCsv,ordersPdf,uploadFile,checkFiles,fileLinks,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
   return ctx.__x;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -57,6 +57,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // refus d'une écriture admin par un salarié
   let denied = false; try { await c.api('POST', '/api/partners', { nom: 'X', cat: 'Services', desc: 'x' }); } catch (e) { denied = true; }
   ok(denied, 'écriture admin refusée au salarié');
+  // export des commandes
+  const lst = a.adminOrders(); ok(lst.length > 0, 'commandes à exporter');
+  const csv = a.ordersCsv(lst); ok(csv.startsWith('\uFEFF"Référence"') && csv.includes('Quantité souhaitée') && csv.includes('Camille Laurent') && csv.includes('"TOTAL"'), 'CSV : salarié, quantité, total');
+  const pdfBlob = a.ordersPdf(lst); const buf = Buffer.from(await pdfBlob.arrayBuffer());
+  ok(buf.slice(0, 5).toString() === '%PDF-' && buf.slice(-6).toString().includes('%%EOF'), 'PDF généré');
   // pièces jointes d'un remboursement
   const rr = await c.api('POST', '/api/refunds', { type: 'sortie', titre: 'Cinéma', date: '2026-01-10', montant: 20, justif: '' });
   const pdf = new File(['%PDF-1.4\n%%EOF'], 'facture.pdf', { type: 'application/pdf' });
