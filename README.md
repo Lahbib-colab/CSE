@@ -105,7 +105,9 @@ Dans l’administration, les formulaires « Prestataire » et « Article » acce
 
 ## Chèques-vacances
 
-- **Principe** : le salarié verse un montant, le CSE complète selon un taux d’abondement qui dépend de la classification (tranches de classes), de la situation (points « couple ») et du nombre d’enfants (points par enfant), plafonné par un taux maximum. Total = versement ÷ (1 − taux). Exemple : C6, marié, 2 enfants → 70 + 10 + 2×5 = 90 % → 60 € versés donnent 600 € de chèques-vacances.
-- **Salarié** (page « Chèques-vacances ») : simulateur, demande, suivi, annulation. La demande exige un dossier de droits validé.
-- **Administrateur** : barème (tranches, points, taux maximum, versement minimum, plafond annuel, ouverture), traitement des demandes (accepter, marquer remis, refuser avec motif).
-- Les taux par défaut sont **des exemples** à adapter.
+Le **CSE propose** chaque année des chèques-vacances à chaque salarié, **sans obligation d’achat**, sans lien avec le budget de subvention, les remboursements ou les activités.
+
+- Le droit est calculé automatiquement : droit de base selon la tranche de classes (convention de la métallurgie), plus un supplément couple et un supplément par enfant ; une part est prise en charge par le CSE (taux de base + points couple + points par enfant, plafonné), le reste est à payer par le salarié. Exemple : C6, marié, 2 enfants → 600 € de chèques-vacances, 90 % pris en charge, **60 € à payer**.
+- **Salarié** (page « Chèques-vacances ») : voit son offre et le détail du calcul, choisit « Je souhaite en bénéficier » ou « Non merci », peut changer d’avis tant que les chèques ne sont pas remis.
+- **Administrateur** : modifie le barème, voit pour chaque salarié le droit, la part du CSE, le reste à payer, l’état du dossier et le choix, puis marque les chèques comme remis (dossier de droits validé obligatoire ; montants figés à la remise).
+- Les montants et taux par défaut sont **des exemples** à adapter.

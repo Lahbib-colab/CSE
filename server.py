@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS items (
   nom TEXT NOT NULL, pup_c INTEGER NOT NULL, pu_c INTEGER NOT NULL,
   stock TEXT NOT NULL DEFAULT 'ok', actif INTEGER NOT NULL DEFAULT 1, seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cv_tiers (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, cmin INTEGER NOT NULL, cmax INTEGER NOT NULL, pct INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, cmin INTEGER NOT NULL, cmax INTEGER NOT NULL, base_c INTEGER NOT NULL DEFAULT 0, pct INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS cv_requests (
   id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id),
   epargne_c INTEGER NOT NULL, abond_c INTEGER NOT NULL, total_c INTEGER NOT NULL, pct INTEGER NOT NULL,
@@ -285,11 +285,15 @@ def init_db():
             conn.executemany("INSERT INTO bareme_tiers(cmin,cmax,base_c) VALUES (?,?,?)", [(1, 6, 30000), (7, 10, 25000), (11, 18, 20000)])
             for k, v in (("b_couple_c", "10000"), ("b_enfant_c", "7500"), ("b_enfant_max", "5"), ("require_dossier", "0")):
                 conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", (k, v))
+        if not any(r[1] == "base_c" for r in conn.execute("PRAGMA table_info(cv_tiers)")):  # ancienne version : on recrée la table
+            conn.execute("DROP TABLE cv_tiers")
+            conn.execute("CREATE TABLE cv_tiers (id INTEGER PRIMARY KEY AUTOINCREMENT, cmin INTEGER NOT NULL, cmax INTEGER NOT NULL, base_c INTEGER NOT NULL DEFAULT 0, pct INTEGER NOT NULL)")
+            conn.execute("DELETE FROM meta WHERE key LIKE 'cv\\_%' ESCAPE '\\'")
         if conn.execute("SELECT COUNT(*) FROM cv_tiers").fetchone()[0] == 0 and not conn.execute("SELECT 1 FROM meta WHERE key='cv_couple'").fetchone():
-            # valeurs d'exemple (C6, marié, 2 enfants : 90 % -> 60 € versés donnent 600 € de chèques-vacances)
-            conn.executemany("INSERT INTO cv_tiers(cmin,cmax,pct) VALUES (?,?,?)", [(1, 6, 70), (7, 10, 60), (11, 18, 50)])
-            for k, v in (("cv_couple", "10"), ("cv_enfant", "5"), ("cv_max_pct", "90"), ("cv_min_c", "1000"),
-                         ("cv_annual_c", "150000"), ("cv_actif", "1")):
+            # valeurs d'exemple (C6, marié, 2 enfants : 600 € de chèques-vacances dont 90 % pris en charge -> 60 € à payer)
+            conn.executemany("INSERT INTO cv_tiers(cmin,cmax,base_c,pct) VALUES (?,?,?,?)", [(1, 6, 40000, 70), (7, 10, 35000, 60), (11, 18, 30000, 50)])
+            for k, v in (("cv_couple", "10"), ("cv_enfant", "5"), ("cv_max_pct", "90"), ("cv_couple_c", "10000"), ("cv_enfant_c", "5000"),
+                         ("cv_enfant_max", "5"), ("cv_actif", "1")):
                 conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", (k, v))
         for k, v in SITE_DEFAULT.items():
             conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", ("site_" + k, v))
@@ -356,101 +360,104 @@ def estimate(bar, situation, enfants, classif):
 
 def load_cv(conn):
     meta = {r["key"]: r["value"] for r in conn.execute("SELECT key,value FROM meta WHERE key LIKE 'cv\\_%' ESCAPE '\\'")}
-    tiers = [dict(r) for r in conn.execute("SELECT cmin,cmax,pct FROM cv_tiers ORDER BY cmin")]
-    return {"tiers": tiers, "couple": int(meta.get("cv_couple", 0)), "enfant": int(meta.get("cv_enfant", 0)),
-            "maxPct": int(meta.get("cv_max_pct", 0)), "min_c": int(meta.get("cv_min_c", 0)),
-            "annual_c": int(meta.get("cv_annual_c", 0)), "actif": meta.get("cv_actif", "1") == "1"}
+    tiers = [dict(r) for r in conn.execute("SELECT cmin,cmax,base_c,pct FROM cv_tiers ORDER BY cmin")]
+    g = lambda k: int(meta.get(k, 0))
+    return {"tiers": tiers, "couple_c": g("cv_couple_c"), "enfant_c": g("cv_enfant_c"), "couple": g("cv_couple"), "enfant": g("cv_enfant"),
+            "enfantMax": g("cv_enfant_max"), "maxPct": g("cv_max_pct"), "actif": meta.get("cv_actif", "1") == "1"}
 
 
 def cv_out(cv):
-    return {"tiers": cv["tiers"], "couple": cv["couple"], "enfant": cv["enfant"], "maxPct": cv["maxPct"],
-            "min": euros(cv["min_c"]), "annuel": euros(cv["annual_c"]), "actif": cv["actif"]}
+    return {"tiers": [{"cmin": t["cmin"], "cmax": t["cmax"], "base": euros(t["base_c"]), "pct": t["pct"]} for t in cv["tiers"]],
+            "coupleEur": euros(cv["couple_c"]), "enfantEur": euros(cv["enfant_c"]), "couple": cv["couple"], "enfant": cv["enfant"],
+            "enfantMax": cv["enfantMax"], "maxPct": cv["maxPct"], "actif": cv["actif"], "year": date.today().year}
 
 
-def cv_pct(cv, sit, enfants, classif, bar=None):
-    """Taux d'abondement du CSE (%) selon la classification et la situation familiale ; None si non calculable."""
+def cv_calc(cv, sit, enfants, classif):
+    """Droit annuel en chèques-vacances, part prise en charge par le CSE et reste à payer, selon classification et situation."""
     p = parse_classif(classif) if classif else None
     if not p or not sit:
         return None
-    tier = next((t for t in cv["tiers"] if t["cmin"] <= p[1] <= t["cmax"]), None)
-    if not tier:
+    t = next((t for t in cv["tiers"] if t["cmin"] <= p[1] <= t["cmax"]), None)
+    if not t:
         return None
-    pct = tier["pct"] + (cv["couple"] if sit in COUPLE else 0) + (enfants or 0) * cv["enfant"]
-    return max(0, min(pct, cv["maxPct"], 95))
+    k = min(enfants or 0, cv["enfantMax"])
+    total = t["base_c"] + (cv["couple_c"] if sit in COUPLE else 0) + k * cv["enfant_c"]
+    pct = max(0, min(t["pct"] + (cv["couple"] if sit in COUPLE else 0) + k * cv["enfant"], cv["maxPct"], 95))
+    payer = (total * (100 - pct) + 50) // 100
+    return {"pct": pct, "total_c": total, "payer_c": payer, "charge_c": total - payer}
 
 
-def cv_split(epargne_c, pct):
-    """L'épargne du salarié représente (100 - pct) % du total : 60 € à 90 % -> 600 € de chèques-vacances."""
-    total = (epargne_c * 100 + (100 - pct) // 2) // (100 - pct)
-    return total, total - epargne_c
+def cv_offer_out(c, row, u, dossier):
+    return {"userId": u["id"], "year": date.today().year, "total": euros(c["total_c"]) if c else None, "payer": euros(c["payer_c"]) if c else None,
+            "charge": euros(c["charge_c"]) if c else None, "pct": c["pct"] if c else None, "dossier": dossier,
+            "choix": ("delivered" if row["statut"] == "delivered" else "wanted" if row["statut"] == "pending" else "declined") if row else "proposed",
+            "id": row["id"] if row else None, "ref": row["ref"] if row else None, "created": row["created"] if row else None}
 
 
-def cv_used_c(conn, uid, year, except_id=None):
-    return conn.execute("SELECT COALESCE(SUM(total_c),0) FROM cv_requests WHERE user_id=? AND year=? AND statut IN ('pending','approved','delivered') AND id IS NOT ?",
-                        (uid, year, except_id)).fetchone()[0]
+def cv_offers(conn, users, bar, cv, docs_by_user):
+    year = date.today().year
+    rows = {r["user_id"]: r for r in conn.execute("SELECT * FROM cv_requests WHERE year=? AND statut!='cancelled'", (year,))}
+    out = []
+    for u in users:
+        if u["role"] != "salarie":
+            continue
+        row = rows.get(u["id"])
+        info = droits_info(u, docs_by_user.get(u["id"], []), bar)
+        c = cv_calc(cv, u["situation"], u["enfants"], u["classif"])
+        if row and row["statut"] == "delivered":
+            c = {"pct": row["pct"], "total_c": row["total_c"], "payer_c": row["epargne_c"], "charge_c": row["abond_c"]}
+        out.append(cv_offer_out(c, row, u, info["etat"]))
+    return out
 
 
-def cv_out_req(r):
-    return {"id": r["id"], "ref": r["ref"], "userId": r["user_id"], "epargne": euros(r["epargne_c"]), "abond": euros(r["abond_c"]),
-            "total": euros(r["total_c"]), "pct": r["pct"], "statut": r["statut"], "reponse": r["reponse"], "created": r["created"]}
-
-
-def create_cv(ctx):
+def set_cv_choice(ctx):
     u = ctx.user
     if u["role"] != "salarie":
-        raise ApiError(403, "Seuls les salariés demandent des chèques-vacances.")
-    ep = cents(v_num(ctx.body, "epargne", "Montant versé", 1, 100000))
+        raise ApiError(403, "Réservé aux salariés.")
+    choix = ctx.body.get("choix")
+    if choix not in ("accept", "decline", "reset"):
+        raise ApiError(400, "Choix inconnu.")
+    year = date.today().year
     with tx(ctx.conn) as conn:
         cv = load_cv(conn)
-        if not cv["actif"]:
-            raise ApiError(409, "Les demandes de chèques-vacances sont fermées.")
-        u = conn.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
-        info = droits_info(u, docs_of(conn, u["id"]), load_bareme(conn))
-        if info["etat"] != "validated":
-            raise ApiError(409, "Votre dossier de droits doit être validé pour demander des chèques-vacances (page « Mes droits »).")
-        pct = cv_pct(cv, u["situation"], u["enfants"], u["classif"])
-        if pct is None:
-            raise ApiError(409, "Votre classification n’est couverte par aucune tranche du barème.")
-        if ep < cv["min_c"]:
-            raise ApiError(400, "Le versement minimum est de %s €." % euros(cv["min_c"]))
-        total, ab = cv_split(ep, pct)
-        year = date.today().year
-        if cv["annual_c"] and cv_used_c(conn, u["id"], year) + total > cv["annual_c"]:
-            left = max(0, cv["annual_c"] - cv_used_c(conn, u["id"], year))
-            raise ApiError(409, "Plafond annuel de chèques-vacances dépassé : il vous reste %s € de chèques (hors abondement du versement)." % euros(left))
-        rid, ref = new_id(), next_ref(conn, "cv_requests", "CHV")
-        conn.execute("INSERT INTO cv_requests(id,ref,user_id,epargne_c,abond_c,total_c,pct,statut,reponse,created,year) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                     (rid, ref, u["id"], ep, ab, total, pct, "pending", "", now_iso(), year))
-    return {"id": rid, "ref": ref, "total": euros(total), "abond": euros(ab)}
-
-
-def cancel_cv(ctx, rid):
-    with tx(ctx.conn) as conn:
-        r = conn.execute("SELECT * FROM cv_requests WHERE id=?", (rid,)).fetchone()
-        if not r or r["user_id"] != ctx.user["id"]:
-            raise ApiError(404, "Demande introuvable.")
-        if r["statut"] != "pending":
-            raise ApiError(409, "Seule une demande en attente peut être annulée.")
-        conn.execute("UPDATE cv_requests SET statut='cancelled' WHERE id=?", (rid,))
+        row = conn.execute("SELECT * FROM cv_requests WHERE user_id=? AND year=? AND statut!='cancelled'", (u["id"], year)).fetchone()
+        if row and row["statut"] == "delivered":
+            raise ApiError(409, "Vos chèques-vacances de cette année ont déjà été remis.")
+        if choix == "reset":
+            if row:
+                conn.execute("DELETE FROM cv_requests WHERE id=?", (row["id"],))
+            return {"ok": True}
+        if not cv["actif"] and choix == "accept":
+            raise ApiError(409, "L’opération chèques-vacances est fermée.")
+        me = conn.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
+        c = cv_calc(cv, me["situation"], me["enfants"], me["classif"])
+        if choix == "accept" and not c:
+            raise ApiError(409, "Renseignez votre situation et votre classification (page « Mes droits ») pour connaître votre droit.")
+        c = c or {"pct": 0, "total_c": 0, "payer_c": 0, "charge_c": 0}
+        st = "pending" if choix == "accept" else "declined"
+        if row:
+            conn.execute("UPDATE cv_requests SET statut=?, epargne_c=?, abond_c=?, total_c=?, pct=? WHERE id=?", (st, c["payer_c"], c["charge_c"], c["total_c"], c["pct"], row["id"]))
+        else:
+            conn.execute("INSERT INTO cv_requests(id,ref,user_id,epargne_c,abond_c,total_c,pct,statut,reponse,created,year) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                         (new_id(), next_ref(conn, "cv_requests", "CHV"), u["id"], c["payer_c"], c["charge_c"], c["total_c"], c["pct"], st, "", now_iso(), year))
     return {"ok": True}
 
 
-def process_cv(ctx, rid):
-    st = ctx.body.get("statut")
-    if st not in ("approved", "delivered", "refused"):
-        raise ApiError(400, "Décision inconnue.")
-    rep_ = v_str(ctx.body, "reponse", "Réponse", 300)
-    if st == "refused" and not rep_:
-        raise ApiError(400, "Indiquez le motif du refus.")
+def deliver_cv(ctx, rid):
     with tx(ctx.conn) as conn:
         r = conn.execute("SELECT * FROM cv_requests WHERE id=?", (rid,)).fetchone()
         if not r:
             raise ApiError(404, "Demande introuvable.")
-        if r["statut"] == "cancelled" or (r["statut"] in ("delivered", "refused")):
-            raise ApiError(409, "Cette demande est déjà clôturée.")
-        if st == "delivered" and r["statut"] != "approved":
-            raise ApiError(409, "Acceptez d’abord la demande avant de la marquer comme remise.")
-        conn.execute("UPDATE cv_requests SET statut=?, reponse=? WHERE id=?", (st, rep_, rid))
+        if r["statut"] != "pending":
+            raise ApiError(409, "Seul un souhait en attente peut être marqué comme remis.")
+        u = conn.execute("SELECT * FROM users WHERE id=?", (r["user_id"],)).fetchone()
+        if droits_info(u, docs_of(conn, u["id"]), load_bareme(conn))["etat"] != "validated":
+            raise ApiError(409, "Le dossier de droits du salarié n’est pas validé : vérifiez ses justificatifs avant la remise.")
+        c = cv_calc(load_cv(conn), u["situation"], u["enfants"], u["classif"])
+        if not c:
+            raise ApiError(409, "Classification non couverte par le barème.")
+        conn.execute("UPDATE cv_requests SET statut='delivered', epargne_c=?, abond_c=?, total_c=?, pct=?, reponse=? WHERE id=?",
+                     (c["payer_c"], c["charge_c"], c["total_c"], c["pct"], v_str(ctx.body, "reponse", "Note", 300), rid))
     return {"ok": True}
 
 
@@ -461,27 +468,29 @@ def put_cv(ctx):
         raise ApiError(400, "Définissez entre 1 et 12 tranches de classification.")
     clean = []
     for t in tiers:
-        lo, hi, pc = (t.get("cmin"), t.get("cmax"), t.get("pct")) if isinstance(t, dict) else (None, None, None)
+        if not isinstance(t, dict):
+            raise ApiError(400, "Tranche invalide.")
+        lo, hi, pc = t.get("cmin"), t.get("cmax"), t.get("pct")
         if any(isinstance(x, bool) or not isinstance(x, int) for x in (lo, hi, pc)) or not (1 <= lo <= hi <= 18) or not 0 <= pc <= 95:
-            raise ApiError(400, "Chaque tranche : classes de 1 à 18 et taux d’abondement de 0 à 95 %.")
-        clean.append((lo, hi, pc))
+            raise ApiError(400, "Chaque tranche : classes de 1 à 18 et taux de prise en charge de 0 à 95 %.")
+        clean.append((lo, hi, cents(v_num(t, "base", "Droit de base", 0, 100000)), pc))
     clean.sort()
-    for a, c in zip(clean, clean[1:]):
-        if c[0] <= a[1]:
+    for x, y in zip(clean, clean[1:]):
+        if y[0] <= x[1]:
             raise ApiError(400, "Les tranches de classes ne doivent pas se chevaucher.")
     ints = {}
-    for k, lab, mx in (("couple", "Points couple", 95), ("enfant", "Points par enfant", 95), ("maxPct", "Taux maximum", 95)):
+    for k, lab, mx in (("couple", "Points couple", 95), ("enfant", "Points par enfant", 95), ("maxPct", "Taux maximum", 95), ("enfantMax", "Enfants pris en compte", 15)):
         v = b.get(k)
         if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= mx:
             raise ApiError(400, "%s : entier entre 0 et %d." % (lab, mx))
         ints[k] = v
-    mini = cents(v_num(b, "min", "Versement minimum", 0, 100000))
-    annuel = cents(v_num(b, "annuel", "Plafond annuel", 0, 1000000))
+    ce = cents(v_num(b, "coupleEur", "Supplément couple", 0, 100000))
+    ee = cents(v_num(b, "enfantEur", "Supplément par enfant", 0, 100000))
     with tx(ctx.conn) as conn:
         conn.execute("DELETE FROM cv_tiers")
-        conn.executemany("INSERT INTO cv_tiers(cmin,cmax,pct) VALUES (?,?,?)", clean)
-        for k, v in (("cv_couple", ints["couple"]), ("cv_enfant", ints["enfant"]), ("cv_max_pct", ints["maxPct"]), ("cv_min_c", mini),
-                     ("cv_annual_c", annuel), ("cv_actif", 1 if v_bool(b, "actif", True) else 0)):
+        conn.executemany("INSERT INTO cv_tiers(cmin,cmax,base_c,pct) VALUES (?,?,?,?)", clean)
+        for k, v in (("cv_couple", ints["couple"]), ("cv_enfant", ints["enfant"]), ("cv_max_pct", ints["maxPct"]), ("cv_enfant_max", ints["enfantMax"]),
+                     ("cv_couple_c", ce), ("cv_enfant_c", ee), ("cv_actif", 1 if v_bool(b, "actif", True) else 0)):
             conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)", (k, str(v)))
     return {"ok": True}
 
@@ -772,10 +781,12 @@ def bootstrap(ctx):
     d["refundRules"] = rules_out(conn)
     cv = load_cv(conn)
     d["cv"] = cv_out(cv)
-    qs = conn.execute("SELECT * FROM cv_requests ORDER BY created" if admin else "SELECT * FROM cv_requests WHERE user_id=? ORDER BY created", () if admin else (u["id"],))
-    d["cvRequests"] = [cv_out_req(r) for r in qs]
-    for x in d["users"]:
-        x["cvPct"] = cv_pct(cv, x["droits"]["situation"], x["droits"]["enfants"], x["droits"]["classif"]) if x.get("droits") else None
+    bar_ = load_bareme(conn)
+    urows = conn.execute("SELECT * FROM users" if admin else "SELECT * FROM users WHERE id=?", () if admin else (u["id"],)).fetchall()
+    dbu = {}
+    for dd in conn.execute("SELECT id,user_id,kind,name,mime,size,statut,note,created FROM rights_docs" + ("" if admin else " WHERE user_id='%s'" % u["id"].replace("'", ""))):
+        dbu.setdefault(dd["user_id"], []).append(dict(dd))
+    d["cvOffers"] = cv_offers(conn, urows, bar_, cv, dbu)
     attach_images(conn, d["partners"], d["items"])
     return {"me": u["id"], "db": d}
 
@@ -1462,9 +1473,8 @@ route("POST", r"/api/images/(partners|items)/([\w-]+)", upload_image, "admin")
 route("DELETE", r"/api/images/(partners|items)/([\w-]+)", delete_image, "admin")
 route("GET", r"/api/images/([0-9a-f]+)", get_image, "user")
 route("PUT", r"/api/cv", put_cv, "admin")
-route("POST", r"/api/cv/requests", create_cv, "user")
-route("POST", r"/api/cv/requests/([0-9a-f]+)/cancel", cancel_cv, "user")
-route("PUT", r"/api/cv/requests/([0-9a-f]+)", process_cv, "admin")
+route("POST", r"/api/cv/choice", set_cv_choice, "user")
+route("PUT", r"/api/cv/requests/([0-9a-f]+)/deliver", deliver_cv, "admin")
 route("PUT", r"/api/me/droits", set_droits, "user")
 route("POST", r"/api/droits/files/([a-z]+)", upload_droits_file, "user")
 route("GET", r"/api/dfiles/([0-9a-f]+)", get_droits_file, "user")

@@ -581,39 +581,51 @@ class ApiTests(unittest.TestCase):
         a.call("POST", "/api/users", {"email": "cv@cse.test", "nom": "Cv", "mat": "EMP970", "role": "salarie", "plafond": 50, "mustChange": False, "pw": "Cheque12345"})
         c = self.sal("cv@cse.test", "Cheque12345")
         pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"
-        # dossier non validé : refusé
-        self.assertEqual(c.call("POST", "/api/cv/requests", {"epargne": 60})[0], 409)
+
+        def offer(cl):
+            return cl.call("GET", "/api/bootstrap")[1]["db"]["cvOffers"][0]
+        o = offer(c)
+        self.assertEqual((o["choix"], o["total"]), ("proposed", None))  # situation inconnue
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "accept"})[0], 409)
         c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "classif": "C6"})
+        # exemple : C6, marié, 2 enfants -> 600 € de chèques-vacances, 90 % pris en charge, 60 € à payer
+        o = offer(c)
+        self.assertEqual((o["total"], o["pct"], o["charge"], o["payer"], o["choix"]), (600.0, 90, 540.0, 60.0, "proposed"), o)
+        # aucun lien avec le budget de subvention ni les remboursements
+        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
+        self.assertEqual(me["plafond"], 50)
+        # sans obligation : on peut décliner, puis changer d'avis
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "decline"})[0], 200)
+        self.assertEqual(offer(c)["choix"], "declined")
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "accept"})[0], 200)
+        self.assertEqual(offer(c)["choix"], "wanted")
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "reset"})[0], 200)
+        self.assertEqual(offer(c)["choix"], "proposed")
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "x"})[0], 400)
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "accept"})[0], 200)
+        # vue de l'administrateur : toutes les offres ; le salarié ne voit que la sienne
+        adm = [x for x in a.call("GET", "/api/bootstrap")[1]["db"]["cvOffers"] if x["choix"] == "wanted"]
+        self.assertEqual(len(adm), 1)
+        rid = adm[0]["id"]
+        self.assertEqual(len(self.sal().call("GET", "/api/bootstrap")[1]["db"]["cvOffers"]), 1)
+        # remise : exige un dossier validé et un administrateur
+        self.assertEqual(c.call("PUT", "/api/cv/requests/%s/deliver" % rid, {})[0], 403)
+        self.assertEqual(a.call("PUT", "/api/cv/requests/%s/deliver" % rid, {})[0], 409)
         for k in ("famille", "paie"):
             st, r = self._updroit(c, k, pdf)
             a.call("PUT", "/api/dfiles/" + r["id"] + "/review", {"statut": "validated"})
-        me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
-        self.assertEqual(me["cvPct"], 90)  # 70 % (classes 1-6) + 10 (couple) + 2 x 5 (enfants)
-        # exemple : C6 marié 2 enfants, verse 60 € -> 600 € de chèques-vacances
-        st, r = c.call("POST", "/api/cv/requests", {"epargne": 60})
-        self.assertEqual((st, r["total"], r["abond"]), (200, 600.0, 540.0), r)
-        self.assertEqual(c.call("POST", "/api/cv/requests", {"epargne": 5})[0], 400)  # sous le minimum de 10 €
-        self.assertEqual(c.call("POST", "/api/cv/requests", {"epargne": 100})[0], 409)  # 600 + 1000 > 1500 plafond annuel
-        db = c.call("GET", "/api/bootstrap")[1]["db"]
-        self.assertEqual(len(db["cvRequests"]), 1)
-        self.assertEqual(len(self.sal().call("GET", "/api/bootstrap")[1]["db"]["cvRequests"]), 0)
-        rid = r["id"]
-        self.assertEqual(self.sal().call("POST", "/api/cv/requests/%s/cancel" % rid)[0], 404)
-        self.assertEqual(c.call("PUT", "/api/cv/requests/" + rid, {"statut": "approved"})[0], 403)
-        self.assertEqual(a.call("PUT", "/api/cv/requests/" + rid, {"statut": "refused"})[0], 400)
-        self.assertEqual(a.call("PUT", "/api/cv/requests/" + rid, {"statut": "delivered"})[0], 409)
-        self.assertEqual(a.call("PUT", "/api/cv/requests/" + rid, {"statut": "approved"})[0], 200)
-        self.assertEqual(c.call("POST", "/api/cv/requests/%s/cancel" % rid)[0], 409)
-        self.assertEqual(a.call("PUT", "/api/cv/requests/" + rid, {"statut": "delivered", "reponse": "Remis au local"})[0], 200)
-        # barème modifiable par l'admin uniquement, validé
+        self.assertEqual(a.call("PUT", "/api/cv/requests/%s/deliver" % rid, {"reponse": "Remis au local"})[0], 200)
+        self.assertEqual(offer(c)["choix"], "delivered")
+        self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "decline"})[0], 409)
+        # un changement ultérieur du barème ne modifie pas ce qui a été remis
         cv = a.call("GET", "/api/bootstrap")[1]["db"]["cv"]
-        self.assertEqual(c.call("PUT", "/api/cv", {**cv})[0], 403)
-        bad = {**cv, "tiers": [{"cmin": 1, "cmax": 8, "pct": 50}, {"cmin": 8, "cmax": 18, "pct": 40}]}
+        self.assertEqual(c.call("PUT", "/api/cv", cv)[0], 403)
+        bad = {**cv, "tiers": [{"cmin": 1, "cmax": 8, "base": 1, "pct": 50}, {"cmin": 8, "cmax": 18, "base": 1, "pct": 40}]}
         self.assertEqual(a.call("PUT", "/api/cv", bad)[0], 400)
-        self.assertEqual(a.call("PUT", "/api/cv", {**cv, "tiers": [{"cmin": 1, "cmax": 18, "pct": 50}], "maxPct": 60})[0], 200)
-        self.assertEqual(c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]["cvPct"], 60)  # plafonné par maxPct
+        self.assertEqual(a.call("PUT", "/api/cv", {**cv, "tiers": [{"cmin": 1, "cmax": 18, "base": 100, "pct": 50}], "coupleEur": 0, "enfantEur": 0})[0], 200)
+        self.assertEqual(offer(c)["total"], 600.0)
+        # fermeture de l'opération
         self.assertEqual(a.call("PUT", "/api/cv", {**cv, "actif": False})[0], 200)
-        self.assertEqual(c.call("POST", "/api/cv/requests", {"epargne": 20})[0], 409)  # fermé
         a.call("PUT", "/api/cv", cv)
 
     def test_sql_injection_is_inert(self):

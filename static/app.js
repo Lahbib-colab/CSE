@@ -1038,91 +1038,83 @@ function reviewForm(id,ok){
     onSave(v){return save("PUT","/api/dfiles/"+id+"/review",{statut:"refused",note:v.note},"Justificatif refusé");}});
 }
 
-/* ================= Chèques-vacances ================= */
-const CVST={pending:"En attente",approved:"Acceptée",delivered:"Remis",refused:"Refusée",cancelled:"Annulée"};
-const CVPILL={pending:"pending",approved:"validated",delivered:"ready",refused:"cancelled",cancelled:"cancelled"};
-const cvpill=st=>`<span class="pill ${CVPILL[st]}">${esc(CVST[st]||st)}</span>`;
-function cvSplit(ep,pct){const e=Math.round(ep*100),t=Math.floor((e*100+Math.floor((100-pct)/2))/(100-pct));return {total:t/100,abond:(t-e)/100};}
-const cvEpNow=()=>ui.cvEpS!=null?(parseFloat(String(ui.cvEpS).replace(",","."))||0):60;
+/* ================= Chèques-vacances (proposés par le CSE) ================= */
+const CVCH={proposed:["","Proposé"],wanted:["pending","Souhaité"],declined:["cancelled","Décliné"],delivered:["ready","Remis"]};
+const cvpill=c=>{const p=CVCH[c]||["",c];return `<span class="pill ${p[0]}">${p[1]}</span>`;};
+const myOffer=()=>db.cvOffers.find(o=>o.userId===cur.id);
 function cvBreak(u){
   const d=u.droits||{},cv=db.cv,p=/^([A-I])(\d+)$/.exec(d.classif||"");
   if(!p||!d.situation)return null;
   const t=cv.tiers.find(x=>x.cmin<=+p[2]&&+p[2]<=x.cmax);if(!t)return null;
-  const couple=["marie","pacse","concubin"].includes(d.situation)?cv.couple:0,kids=(d.enfants||0)*cv.enfant;
-  return {base:t.pct,couple,kids,pct:u.cvPct};
+  const couple=["marie","pacse","concubin"].includes(d.situation),k=Math.min(d.enfants||0,cv.enfantMax);
+  return {base:t.base,couple:couple?cv.coupleEur:0,kids:k*cv.enfantEur,pBase:t.pct,pCouple:couple?cv.couple:0,pKids:k*cv.enfant};
 }
-const cvUsed=uid=>db.cvRequests.filter(r=>r.userId===uid&&["pending","approved","delivered"].includes(r.statut)&&String(r.created).slice(0,4)===String(new Date().getFullYear())).reduce((t,r)=>t+r.total,0);
 function vCheques(){
-  const u=cur,cv=db.cv,d=u.droits||{},b=cvBreak(u),mine=db.cvRequests.filter(r=>r.userId===u.id).slice().reverse();
-  const ok=d.etat==="validated"&&u.cvPct!=null,ep=cvEpNow();
-  const sim=u.cvPct!=null&&ep>0?cvSplit(ep,u.cvPct):null;
-  return `<div class="page-head"><div><h2>Chèques-<span>vacances</span></h2><p>Vous versez une partie, le CSE complète selon votre classification et votre situation familiale.</p></div>${cv.actif&&ok?`<button class="btn red" data-act="cv-new">Faire une demande</button>`:""}</div>
-  ${!cv.actif?`<div class="error">Les demandes de chèques-vacances sont fermées pour le moment.</div>`:""}
-  ${!ok?`<div class="error" style="background:var(--soft);border-color:var(--line);color:var(--ink)">${u.cvPct==null?"Renseignez votre situation et votre classification":"Faites valider votre dossier de droits"} pour pouvoir demander des chèques-vacances. <a href="#droits">Mes droits</a></div>`:""}
-  <div class="panel" style="margin-bottom:16px"><h3>Simulateur</h3>
-  ${b?`<p>Taux d’abondement du CSE : <b>${b.pct} %</b> <span class="mute">(classification ${esc(d.classif)} : ${b.base} %${b.couple?" + "+b.couple+" couple":""}${b.kids?" + "+b.kids+" enfants":""}, plafonné à ${cv.maxPct} %)</span></p>`:`<p class="mute">Taux calculé dès que votre situation et votre classification sont renseignées.</p>`}
-  <div class="field" style="max-width:260px"><label for="cv-ep">Montant que vous versez (€)</label><input id="cv-ep" inputmode="decimal" value="${esc(ui.cvEpS!=null?ui.cvEpS:"60")}" data-bind="cvEpS" autocomplete="off"></div>
-  ${sim&&ep>0?`<div class="kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0">${kpi("Vous versez",money(ep))}${kpi("Abondement du CSE",money(sim.abond))}${kpi("Vous recevez",money(sim.total),"en chèques-vacances",true)}</div>`:""}
-  <p class="mute" style="font-size:13px">Versement minimum : ${money(cv.min)} · plafond annuel : ${cv.annuel>0?money(cv.annuel)+" de chèques (déjà demandé cette année : "+money(cvUsed(u.id))+")":"aucun"}. Simulation indicative : le montant définitif est calculé à la demande.</p></div>
-  <div class="section-title"><h3>Mes demandes</h3></div>
-  <div class="table-wrap"><table><thead><tr><th>Référence</th><th class="r">Versé</th><th class="r">Abondement</th><th class="r">Chèques-vacances</th><th>Statut</th><th></th></tr></thead><tbody>
-  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="r num">${money(r.epargne)}</td><td class="r num">${money(r.abond)} <span class="mute">(${r.pct} %)</span></td><td class="r num"><b>${money(r.total)}</b></td><td>${cvpill(r.statut)}${r.reponse?`<br><span class="mute">${esc(r.reponse)}</span>`:""}</td><td class="actions">${r.statut==="pending"?`<button class="link-btn danger" data-act="cv-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Aucune demande.</td></tr>'}</tbody></table></div>`;
+  const o=myOffer(),cv=db.cv,b=cvBreak(cur),calc=o&&o.total!=null;
+  const prov=o&&o.dossier!=="validated"&&o.choix!=="delivered";
+  return `<div class="page-head"><div><h2>Chèques-<span>vacances</span></h2><p>Le CSE vous propose chaque année des chèques-vacances, calculés selon votre classification et votre situation familiale.</p></div></div>
+  ${!calc?`<div class="panel"><p>Votre droit sera calculé dès que votre situation et votre classification seront renseignées (et couvertes par le barème).</p><p style="margin-top:10px"><a class="btn red" href="#droits">Renseigner mes droits</a></p></div>`:`
+  <div class="panel" style="margin-bottom:16px"><h3>Votre offre ${cv.year} ${cvpill(o.choix)}</h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:10px 0">${kpi("Votre droit",money(o.total),"en chèques-vacances")}${kpi("Pris en charge par le CSE",money(o.charge),o.pct+" %")}${kpi("Reste à payer",money(o.payer),"par vous",true)}</div>
+  ${b&&o.choix!=="delivered"?`<p class="mute" style="font-size:13px">Calcul : classification ${esc(cur.droits.classif)} → ${money(b.base)}${b.couple?" + "+money(b.couple)+" (couple)":""}${b.kids?" + "+money(b.kids)+" (enfants)":""}. Prise en charge : ${b.pBase} %${b.pCouple?" + "+b.pCouple+" points":""}${b.pKids?" + "+b.pKids+" points":""}, plafonnée à ${cv.maxPct} %.</p>`:""}
+  <p style="margin:10px 0"><b>Sans obligation d’achat</b> : vous choisissez d’en bénéficier ou non. Cette offre est indépendante de votre budget de subvention, des remboursements et des activités.</p>
+  ${prov?`<p class="mute" style="font-size:13px">Montant provisoire, confirmé à la remise une fois votre dossier de droits validé. <a href="#droits">Mes droits</a></p>`:""}
+  ${o.choix==="delivered"?`<p class="mute">Chèques-vacances remis.</p>`:`<div class="row-actions">
+    ${o.choix!=="wanted"&&cv.actif?`<button class="btn red" data-act="cv-yes">Je souhaite en bénéficier (${money(o.payer)})</button>`:""}
+    ${o.choix!=="declined"?`<button class="btn ghost" data-act="cv-no">Non merci</button>`:""}
+    ${o.choix==="wanted"||o.choix==="declined"?`<button class="link-btn" data-act="cv-reset">Annuler mon choix</button>`:""}</div>
+    ${!cv.actif&&o.choix==="proposed"?`<p class="mute">L’opération est fermée pour le moment.</p>`:""}`}</div>`}`;
 }
 function vAdminCheques(){
-  const cv=db.cv,list=db.cvRequests.slice().reverse();
-  return `<div class="page-head"><div><h2>Chèques-<span>vacances</span></h2><p>Barème d’abondement du CSE et traitement des demandes.</p></div><button class="btn red" data-act="cv-edit">Modifier le barème</button></div>
-  <div class="panel" style="margin-bottom:16px"><h3>Barème d’abondement ${cv.actif?'<span class="pill ok">Ouvert</span>':'<span class="pill bad">Fermé</span>'}</h3>
-  <div class="table-wrap"><table style="min-width:380px"><thead><tr><th>Classification (métallurgie)</th><th class="r">Abondement de base</th></tr></thead><tbody>
-  ${cv.tiers.map(t=>`<tr><td>Classes ${t.cmin} à ${t.cmax}</td><td class="r num">${t.pct} %</td></tr>`).join("")}
-  <tr><td>Couple (marié, pacsé, concubin)</td><td class="r num">+ ${cv.couple} points</td></tr>
-  <tr><td>Par enfant à charge</td><td class="r num">+ ${cv.enfant} points</td></tr>
-  <tr><td>Taux maximum</td><td class="r num">${cv.maxPct} %</td></tr></tbody></table></div>
-  <p class="mute" style="font-size:13px">Versement minimum ${money(cv.min)} · plafond annuel ${cv.annuel>0?money(cv.annuel)+" de chèques par salarié":"aucun"}. Exemple : un taux de 90 % transforme 60 € versés en 600 € de chèques-vacances. Valeurs d’exemple à adapter.</p></div>
-  <div class="table-wrap"><table><thead><tr><th>Demande</th><th>Salarié</th><th class="r">Versé</th><th class="r">Abondement</th><th class="r">Chèques</th><th>Statut</th><th></th></tr></thead><tbody>
-  ${list.map(r=>{const u=byId(db.users,r.userId);return `<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td><b>${esc(u?u.nom:"—")}</b></td><td class="r num">${money(r.epargne)}</td><td class="r num">${money(r.abond)} <span class="mute">(${r.pct} %)</span></td><td class="r num"><b>${money(r.total)}</b></td><td>${cvpill(r.statut)}${r.reponse?`<br><span class="mute">${esc(r.reponse)}</span>`:""}</td>
-  <td class="actions">${r.statut==="pending"?`<button class="link-btn" data-act="cv-ok" data-id="${r.id}">Accepter</button><button class="link-btn danger" data-act="cv-no" data-id="${r.id}">Refuser</button>`:r.statut==="approved"?`<button class="link-btn" data-act="cv-done" data-id="${r.id}">Marquer remis</button><button class="link-btn danger" data-act="cv-no" data-id="${r.id}">Refuser</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="empty">Aucune demande.</td></tr>'}</tbody></table></div>`;
+  const cv=db.cv,offers=db.cvOffers.slice().sort((a,b)=>userName(a.userId).localeCompare(userName(b.userId)));
+  const sum=f=>offers.filter(f).reduce((t,o)=>({charge:t.charge+o.charge,payer:t.payer+o.payer,n:t.n+1}),{charge:0,payer:0,n:0});
+  const w=sum(o=>(o.choix==="wanted"||o.choix==="delivered")&&o.total!=null);
+  return `<div class="page-head"><div><h2>Chèques-<span>vacances</span></h2><p>Offre ${cv.year} du CSE : droit calculé pour chaque salarié selon le barème, sans obligation d’achat.</p></div><button class="btn red" data-act="cv-edit">Modifier le barème</button></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:16px">${kpi("Salariés intéressés",String(w.n),"sur "+offers.length)}${kpi("Coût pour le CSE",money(w.charge),"prise en charge")}${kpi("À encaisser",money(w.payer),"restes à payer",true)}</div>
+  <div class="panel" style="margin-bottom:16px"><h3>Barème ${cv.actif?'<span class="pill ok">Ouvert</span>':'<span class="pill bad">Fermé</span>'}</h3>
+  <div class="table-wrap"><table style="min-width:420px"><thead><tr><th>Classification (métallurgie)</th><th class="r">Droit de base</th><th class="r">Prise en charge CSE</th></tr></thead><tbody>
+  ${cv.tiers.map(t=>`<tr><td>Classes ${t.cmin} à ${t.cmax}</td><td class="r num">${money(t.base)}</td><td class="r num">${t.pct} %</td></tr>`).join("")}
+  <tr><td>Couple (marié, pacsé, concubin)</td><td class="r num">+ ${money(cv.coupleEur)}</td><td class="r num">+ ${cv.couple} points</td></tr>
+  <tr><td>Par enfant à charge (jusqu’à ${cv.enfantMax})</td><td class="r num">+ ${money(cv.enfantEur)}</td><td class="r num">+ ${cv.enfant} points</td></tr>
+  <tr><td>Prise en charge maximale</td><td></td><td class="r num">${cv.maxPct} %</td></tr></tbody></table></div>
+  <p class="mute" style="font-size:13px">Exemple : C6, marié, 2 enfants → 600 € de chèques-vacances, 90 % pris en charge, 60 € à payer. Valeurs d’exemple à adapter.</p></div>
+  <div class="table-wrap"><table><thead><tr><th>Salarié</th><th class="r">Droit</th><th class="r">CSE</th><th class="r">Reste à payer</th><th>Dossier</th><th>Choix</th><th></th></tr></thead><tbody>
+  ${offers.map(o=>{const u=byId(db.users,o.userId)||{},et=ETAT[o.dossier]||ETAT.incomplete;return `<tr><td><b>${esc(u.nom||"—")}</b><br><span class="mute">${esc(u.mat||"")}${u.droits&&u.droits.classif?" · "+esc(u.droits.classif):""}</span></td>
+  <td class="r num">${o.total!=null?money(o.total):"—"}</td><td class="r num">${o.total!=null?money(o.charge)+' <span class="mute">('+o.pct+" %)</span>":"—"}</td><td class="r num"><b>${o.total!=null?money(o.payer):"—"}</b></td>
+  <td><span class="pill ${et[0]}">${et[1]}</span></td><td>${cvpill(o.choix)}</td>
+  <td class="actions">${o.choix==="wanted"?`<button class="link-btn" data-act="cv-done" data-id="${o.id}">Marquer remis</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="empty">Aucun salarié.</td></tr>'}</tbody></table></div>`;
 }
 function cvForm(){
   const cv=db.cv;
-  openForm({title:"Barème des chèques-vacances",values:{tiers:cv.tiers.map(t=>t.cmin+"-"+t.cmax+":"+t.pct).join("\n"),couple:cv.couple,enfant:cv.enfant,maxPct:cv.maxPct,min:cv.min,annuel:cv.annuel,actif:cv.actif},fields:[
-    {k:"tiers",label:"Taux d’abondement par tranche de classes (un par ligne)",type:"textarea",req:1,hint:"Format « classe min - classe max : % ». Ex. 1-6:70 puis 7-10:60."},
-    {k:"couple",label:"Points ajoutés pour un couple (marié, pacsé, concubin)",type:"number",req:1},
-    {k:"enfant",label:"Points ajoutés par enfant à charge",type:"number",req:1},
-    {k:"maxPct",label:"Taux d’abondement maximum (%)",type:"number",req:1,hint:"95 % au plus."},
-    {k:"min",label:"Versement minimum du salarié (€)",type:"number",req:1},
-    {k:"annuel",label:"Plafond annuel de chèques par salarié (€)",type:"number",req:1,hint:"0 pour aucun plafond."},
-    {k:"actif",label:"Demandes ouvertes",type:"checkbox"}],
+  openForm({title:"Barème des chèques-vacances",values:{tiers:cv.tiers.map(t=>t.cmin+"-"+t.cmax+":"+t.base+":"+t.pct).join("\n"),coupleEur:cv.coupleEur,enfantEur:cv.enfantEur,couple:cv.couple,enfant:cv.enfant,enfantMax:cv.enfantMax,maxPct:cv.maxPct,actif:cv.actif},fields:[
+    {k:"tiers",label:"Tranches de classes (une par ligne)",type:"textarea",req:1,hint:"Format « classe min - classe max : droit en € : % pris en charge ». Ex. 1-6:400:70"},
+    {k:"coupleEur",label:"Droit supplémentaire pour un couple (€)",type:"number",req:1},
+    {k:"enfantEur",label:"Droit supplémentaire par enfant (€)",type:"number",req:1},
+    {k:"couple",label:"Points de prise en charge en plus pour un couple",type:"number",req:1},
+    {k:"enfant",label:"Points de prise en charge en plus par enfant",type:"number",req:1},
+    {k:"enfantMax",label:"Enfants pris en compte (maximum)",type:"number",req:1},
+    {k:"maxPct",label:"Prise en charge maximale (%)",type:"number",req:1,hint:"95 % au plus."},
+    {k:"actif",label:"Opération ouverte aux souhaits des salariés",type:"checkbox"}],
     onSave(v){
       const tl=[];
       for(const ln of v.tiers.split(/\n/).map(x=>x.trim()).filter(Boolean)){
-        const m=/^(\d{1,2})\s*-\s*(\d{1,2})\s*:\s*(\d{1,2})\s*%?$/.exec(ln);
-        if(!m)return "Ligne invalide : « "+ln+" ». Format attendu : 1-6:70";
-        tl.push({cmin:+m[1],cmax:+m[2],pct:+m[3]});
+        const m=/^(\d{1,2})\s*-\s*(\d{1,2})\s*:\s*([\d.,]+)\s*:\s*(\d{1,2})\s*%?$/.exec(ln);
+        if(!m)return "Ligne invalide : « "+ln+" ». Format attendu : 1-6:400:70";
+        tl.push({cmin:+m[1],cmax:+m[2],base:parseFloat(m[3].replace(",",".")),pct:+m[4]});
       }
-      if(![v.couple,v.enfant,v.maxPct].every(Number.isInteger))return "Les points et le taux maximum doivent être des nombres entiers.";
-      return save("PUT","/api/cv",{tiers:tl,couple:v.couple,enfant:v.enfant,maxPct:v.maxPct,min:v.min,annuel:v.annuel,actif:v.actif},"Barème enregistré");
-    }});
-}
-function cvRequestForm(){
-  const u=cur,pct=u.cvPct;
-  openForm({title:"Demande de chèques-vacances",values:{ep:cvEpNow()},fields:[
-    {k:"ep",label:"Montant que vous versez (€)",type:"number",req:1,hint:"Taux d’abondement du CSE : "+pct+" %. Minimum "+money(db.cv.min)+"."}],
-    onSave(v){
-      if(v.ep<db.cv.min)return "Le versement minimum est de "+money(db.cv.min)+".";
-      const x=cvSplit(v.ep,pct);
-      return api("POST","/api/cv/requests",{epargne:v.ep}).then(async()=>{try{await reload();}catch(e){}renderChrome();render();toast("Demande envoyée : "+money(x.total)+" de chèques-vacances");return "";}).catch(e=>e.message);
+      if(![v.couple,v.enfant,v.maxPct,v.enfantMax].every(Number.isInteger))return "Les points, le nombre d’enfants et le taux maximum doivent être des entiers.";
+      return save("PUT","/api/cv",{tiers:tl,coupleEur:v.coupleEur,enfantEur:v.enfantEur,couple:v.couple,enfant:v.enfant,enfantMax:v.enfantMax,maxPct:v.maxPct,actif:v.actif},"Barème enregistré");
     }});
 }
 
 const A={
   "exp-csv"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersCsv(l),exportName("csv"));},
   "exp-pdf"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersPdf(l),exportName("pdf"));},
-  "cv-new"(){cvRequestForm();},
   "cv-edit"(){cvForm();},
-  "cv-cancel"(d){openConfirm("Annuler cette demande de chèques-vacances ?","Annuler la demande",()=>{act("POST","/api/cv/requests/"+d.id+"/cancel",{},"Demande annulée");});},
-  "cv-ok"(d){act("PUT","/api/cv/requests/"+d.id,{statut:"approved"},"Demande acceptée");},
-  "cv-done"(d){act("PUT","/api/cv/requests/"+d.id,{statut:"delivered"},"Chèques-vacances marqués comme remis");},
-  "cv-no"(d){openForm({title:"Refuser la demande",values:{reponse:""},fields:[{k:"reponse",label:"Motif (affiché au salarié)",req:1}],onSave(v){return save("PUT","/api/cv/requests/"+d.id,{statut:"refused",reponse:v.reponse},"Demande refusée");}});},
+  "cv-yes"(){act("POST","/api/cv/choice",{choix:"accept"},"Votre souhait est enregistré");},
+  "cv-no"(){act("POST","/api/cv/choice",{choix:"decline"},"C’est noté : aucune obligation");},
+  "cv-reset"(){act("POST","/api/cv/choice",{choix:"reset"},"Choix annulé");},
+  "cv-done"(d){openConfirm("Marquer ces chèques-vacances comme remis (et le reste à payer encaissé) ?","Marquer remis",()=>{act("PUT","/api/cv/requests/"+d.id+"/deliver",{},"Chèques-vacances marqués comme remis");});},
   view(d){openViewer(d.url,d.name,d.mime);},
   "d-decl"(){declForm(cur,cur.droits,false);},
   "d-add"(d){dKind=d.k;const i=$("d-file");i.value="";i.click();},
