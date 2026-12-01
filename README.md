@@ -102,3 +102,10 @@ Lanceurs prêts à l’emploi (Windows et Mac/Linux) et mode d’emploi intranet
 ## Images des articles et logos des prestataires
 
 Dans l’administration, les formulaires « Prestataire » et « Article » acceptent une image JPEG ou PNG (2 Mo maximum, vérifiée sur son contenu). Un article sans photo affiche le logo de son prestataire, et à défaut l’initiale. Les images sont stockées dans la base SQLite.
+
+## Chèques-vacances
+
+- **Principe** : le salarié verse un montant, le CSE complète selon un taux d’abondement qui dépend de la classification (tranches de classes), de la situation (points « couple ») et du nombre d’enfants (points par enfant), plafonné par un taux maximum. Total = versement ÷ (1 − taux). Exemple : C6, marié, 2 enfants → 70 + 10 + 2×5 = 90 % → 60 € versés donnent 600 € de chèques-vacances.
+- **Salarié** (page « Chèques-vacances ») : simulateur, demande, suivi, annulation. La demande exige un dossier de droits validé.
+- **Administrateur** : barème (tranches, points, taux maximum, versement minimum, plafond annuel, ouverture), traitement des demandes (accepter, marquer remis, refuser avec motif).
+- Les taux par défaut sont **des exemples** à adapter.

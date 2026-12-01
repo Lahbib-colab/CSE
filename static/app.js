@@ -162,6 +162,7 @@ const ROUTES={
   commandes:{fn:()=>vMesCommandes(),sal:true},
   remboursements:{fn:()=>vRemboursements(),sal:true},
   droits:{fn:()=>vDroits(),sal:true},
+  cheques:{fn:()=>vCheques(),sal:true},
   actualites:{fn:()=>vActus()},
   infos:{fn:()=>vInfos()},
   "admin-bord":{fn:()=>vAdminBord(),admin:true},
@@ -171,12 +172,13 @@ const ROUTES={
   "admin-articles":{fn:()=>vAdminArticles(),admin:true},
   "admin-salaries":{fn:()=>vAdminSalaries(),admin:true},
   "admin-droits":{fn:()=>vAdminDroits(),admin:true},
+  "admin-cheques":{fn:()=>vAdminCheques(),admin:true},
   "admin-contenu":{fn:()=>vAdminContenu(),admin:true},
   "admin-connexions":{fn:()=>vAdminConnexions(),admin:true}
 };
 const NAV=[["accueil","Accueil"],["partenaires","Partenaires"],["boutique","Boutique"],["actualites","Actualités et agenda"],["infos","Infos et contact"]];
-const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"],["droits","Mes droits"]];
-const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits et barème"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
+const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"],["cheques","Chèques-vacances"],["droits","Mes droits"]];
+const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits et barème"],["admin-cheques","Chèques-vacances"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
 let curRoute="accueil";
 function route(scroll){
   if(!cur)return;
@@ -1036,9 +1038,91 @@ function reviewForm(id,ok){
     onSave(v){return save("PUT","/api/dfiles/"+id+"/review",{statut:"refused",note:v.note},"Justificatif refusé");}});
 }
 
+/* ================= Chèques-vacances ================= */
+const CVST={pending:"En attente",approved:"Acceptée",delivered:"Remis",refused:"Refusée",cancelled:"Annulée"};
+const CVPILL={pending:"pending",approved:"validated",delivered:"ready",refused:"cancelled",cancelled:"cancelled"};
+const cvpill=st=>`<span class="pill ${CVPILL[st]}">${esc(CVST[st]||st)}</span>`;
+function cvSplit(ep,pct){const e=Math.round(ep*100),t=Math.floor((e*100+Math.floor((100-pct)/2))/(100-pct));return {total:t/100,abond:(t-e)/100};}
+const cvEpNow=()=>ui.cvEpS!=null?(parseFloat(String(ui.cvEpS).replace(",","."))||0):60;
+function cvBreak(u){
+  const d=u.droits||{},cv=db.cv,p=/^([A-I])(\d+)$/.exec(d.classif||"");
+  if(!p||!d.situation)return null;
+  const t=cv.tiers.find(x=>x.cmin<=+p[2]&&+p[2]<=x.cmax);if(!t)return null;
+  const couple=["marie","pacse","concubin"].includes(d.situation)?cv.couple:0,kids=(d.enfants||0)*cv.enfant;
+  return {base:t.pct,couple,kids,pct:u.cvPct};
+}
+const cvUsed=uid=>db.cvRequests.filter(r=>r.userId===uid&&["pending","approved","delivered"].includes(r.statut)&&String(r.created).slice(0,4)===String(new Date().getFullYear())).reduce((t,r)=>t+r.total,0);
+function vCheques(){
+  const u=cur,cv=db.cv,d=u.droits||{},b=cvBreak(u),mine=db.cvRequests.filter(r=>r.userId===u.id).slice().reverse();
+  const ok=d.etat==="validated"&&u.cvPct!=null,ep=cvEpNow();
+  const sim=u.cvPct!=null&&ep>0?cvSplit(ep,u.cvPct):null;
+  return `<div class="page-head"><div><h2>Chèques-<span>vacances</span></h2><p>Vous versez une partie, le CSE complète selon votre classification et votre situation familiale.</p></div>${cv.actif&&ok?`<button class="btn red" data-act="cv-new">Faire une demande</button>`:""}</div>
+  ${!cv.actif?`<div class="error">Les demandes de chèques-vacances sont fermées pour le moment.</div>`:""}
+  ${!ok?`<div class="error" style="background:var(--soft);border-color:var(--line);color:var(--ink)">${u.cvPct==null?"Renseignez votre situation et votre classification":"Faites valider votre dossier de droits"} pour pouvoir demander des chèques-vacances. <a href="#droits">Mes droits</a></div>`:""}
+  <div class="panel" style="margin-bottom:16px"><h3>Simulateur</h3>
+  ${b?`<p>Taux d’abondement du CSE : <b>${b.pct} %</b> <span class="mute">(classification ${esc(d.classif)} : ${b.base} %${b.couple?" + "+b.couple+" couple":""}${b.kids?" + "+b.kids+" enfants":""}, plafonné à ${cv.maxPct} %)</span></p>`:`<p class="mute">Taux calculé dès que votre situation et votre classification sont renseignées.</p>`}
+  <div class="field" style="max-width:260px"><label for="cv-ep">Montant que vous versez (€)</label><input id="cv-ep" inputmode="decimal" value="${esc(ui.cvEpS!=null?ui.cvEpS:"60")}" data-bind="cvEpS" autocomplete="off"></div>
+  ${sim&&ep>0?`<div class="kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:8px 0">${kpi("Vous versez",money(ep))}${kpi("Abondement du CSE",money(sim.abond))}${kpi("Vous recevez",money(sim.total),"en chèques-vacances",true)}</div>`:""}
+  <p class="mute" style="font-size:13px">Versement minimum : ${money(cv.min)} · plafond annuel : ${cv.annuel>0?money(cv.annuel)+" de chèques (déjà demandé cette année : "+money(cvUsed(u.id))+")":"aucun"}. Simulation indicative : le montant définitif est calculé à la demande.</p></div>
+  <div class="section-title"><h3>Mes demandes</h3></div>
+  <div class="table-wrap"><table><thead><tr><th>Référence</th><th class="r">Versé</th><th class="r">Abondement</th><th class="r">Chèques-vacances</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="r num">${money(r.epargne)}</td><td class="r num">${money(r.abond)} <span class="mute">(${r.pct} %)</span></td><td class="r num"><b>${money(r.total)}</b></td><td>${cvpill(r.statut)}${r.reponse?`<br><span class="mute">${esc(r.reponse)}</span>`:""}</td><td class="actions">${r.statut==="pending"?`<button class="link-btn danger" data-act="cv-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Aucune demande.</td></tr>'}</tbody></table></div>`;
+}
+function vAdminCheques(){
+  const cv=db.cv,list=db.cvRequests.slice().reverse();
+  return `<div class="page-head"><div><h2>Chèques-<span>vacances</span></h2><p>Barème d’abondement du CSE et traitement des demandes.</p></div><button class="btn red" data-act="cv-edit">Modifier le barème</button></div>
+  <div class="panel" style="margin-bottom:16px"><h3>Barème d’abondement ${cv.actif?'<span class="pill ok">Ouvert</span>':'<span class="pill bad">Fermé</span>'}</h3>
+  <div class="table-wrap"><table style="min-width:380px"><thead><tr><th>Classification (métallurgie)</th><th class="r">Abondement de base</th></tr></thead><tbody>
+  ${cv.tiers.map(t=>`<tr><td>Classes ${t.cmin} à ${t.cmax}</td><td class="r num">${t.pct} %</td></tr>`).join("")}
+  <tr><td>Couple (marié, pacsé, concubin)</td><td class="r num">+ ${cv.couple} points</td></tr>
+  <tr><td>Par enfant à charge</td><td class="r num">+ ${cv.enfant} points</td></tr>
+  <tr><td>Taux maximum</td><td class="r num">${cv.maxPct} %</td></tr></tbody></table></div>
+  <p class="mute" style="font-size:13px">Versement minimum ${money(cv.min)} · plafond annuel ${cv.annuel>0?money(cv.annuel)+" de chèques par salarié":"aucun"}. Exemple : un taux de 90 % transforme 60 € versés en 600 € de chèques-vacances. Valeurs d’exemple à adapter.</p></div>
+  <div class="table-wrap"><table><thead><tr><th>Demande</th><th>Salarié</th><th class="r">Versé</th><th class="r">Abondement</th><th class="r">Chèques</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${list.map(r=>{const u=byId(db.users,r.userId);return `<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td><b>${esc(u?u.nom:"—")}</b></td><td class="r num">${money(r.epargne)}</td><td class="r num">${money(r.abond)} <span class="mute">(${r.pct} %)</span></td><td class="r num"><b>${money(r.total)}</b></td><td>${cvpill(r.statut)}${r.reponse?`<br><span class="mute">${esc(r.reponse)}</span>`:""}</td>
+  <td class="actions">${r.statut==="pending"?`<button class="link-btn" data-act="cv-ok" data-id="${r.id}">Accepter</button><button class="link-btn danger" data-act="cv-no" data-id="${r.id}">Refuser</button>`:r.statut==="approved"?`<button class="link-btn" data-act="cv-done" data-id="${r.id}">Marquer remis</button><button class="link-btn danger" data-act="cv-no" data-id="${r.id}">Refuser</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="empty">Aucune demande.</td></tr>'}</tbody></table></div>`;
+}
+function cvForm(){
+  const cv=db.cv;
+  openForm({title:"Barème des chèques-vacances",values:{tiers:cv.tiers.map(t=>t.cmin+"-"+t.cmax+":"+t.pct).join("\n"),couple:cv.couple,enfant:cv.enfant,maxPct:cv.maxPct,min:cv.min,annuel:cv.annuel,actif:cv.actif},fields:[
+    {k:"tiers",label:"Taux d’abondement par tranche de classes (un par ligne)",type:"textarea",req:1,hint:"Format « classe min - classe max : % ». Ex. 1-6:70 puis 7-10:60."},
+    {k:"couple",label:"Points ajoutés pour un couple (marié, pacsé, concubin)",type:"number",req:1},
+    {k:"enfant",label:"Points ajoutés par enfant à charge",type:"number",req:1},
+    {k:"maxPct",label:"Taux d’abondement maximum (%)",type:"number",req:1,hint:"95 % au plus."},
+    {k:"min",label:"Versement minimum du salarié (€)",type:"number",req:1},
+    {k:"annuel",label:"Plafond annuel de chèques par salarié (€)",type:"number",req:1,hint:"0 pour aucun plafond."},
+    {k:"actif",label:"Demandes ouvertes",type:"checkbox"}],
+    onSave(v){
+      const tl=[];
+      for(const ln of v.tiers.split(/\n/).map(x=>x.trim()).filter(Boolean)){
+        const m=/^(\d{1,2})\s*-\s*(\d{1,2})\s*:\s*(\d{1,2})\s*%?$/.exec(ln);
+        if(!m)return "Ligne invalide : « "+ln+" ». Format attendu : 1-6:70";
+        tl.push({cmin:+m[1],cmax:+m[2],pct:+m[3]});
+      }
+      if(![v.couple,v.enfant,v.maxPct].every(Number.isInteger))return "Les points et le taux maximum doivent être des nombres entiers.";
+      return save("PUT","/api/cv",{tiers:tl,couple:v.couple,enfant:v.enfant,maxPct:v.maxPct,min:v.min,annuel:v.annuel,actif:v.actif},"Barème enregistré");
+    }});
+}
+function cvRequestForm(){
+  const u=cur,pct=u.cvPct;
+  openForm({title:"Demande de chèques-vacances",values:{ep:cvEpNow()},fields:[
+    {k:"ep",label:"Montant que vous versez (€)",type:"number",req:1,hint:"Taux d’abondement du CSE : "+pct+" %. Minimum "+money(db.cv.min)+"."}],
+    onSave(v){
+      if(v.ep<db.cv.min)return "Le versement minimum est de "+money(db.cv.min)+".";
+      const x=cvSplit(v.ep,pct);
+      return api("POST","/api/cv/requests",{epargne:v.ep}).then(async()=>{try{await reload();}catch(e){}renderChrome();render();toast("Demande envoyée : "+money(x.total)+" de chèques-vacances");return "";}).catch(e=>e.message);
+    }});
+}
+
 const A={
   "exp-csv"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersCsv(l),exportName("csv"));},
   "exp-pdf"(){const l=adminOrders();if(!l.length){toast("Aucune commande à exporter");return;}saveFile(ordersPdf(l),exportName("pdf"));},
+  "cv-new"(){cvRequestForm();},
+  "cv-edit"(){cvForm();},
+  "cv-cancel"(d){openConfirm("Annuler cette demande de chèques-vacances ?","Annuler la demande",()=>{act("POST","/api/cv/requests/"+d.id+"/cancel",{},"Demande annulée");});},
+  "cv-ok"(d){act("PUT","/api/cv/requests/"+d.id,{statut:"approved"},"Demande acceptée");},
+  "cv-done"(d){act("PUT","/api/cv/requests/"+d.id,{statut:"delivered"},"Chèques-vacances marqués comme remis");},
+  "cv-no"(d){openForm({title:"Refuser la demande",values:{reponse:""},fields:[{k:"reponse",label:"Motif (affiché au salarié)",req:1}],onSave(v){return save("PUT","/api/cv/requests/"+d.id,{statut:"refused",reponse:v.reponse},"Demande refusée");}});},
   view(d){openViewer(d.url,d.name,d.mime);},
   "d-decl"(){declForm(cur,cur.droits,false);},
   "d-add"(d){dKind=d.k;const i=$("d-file");i.value="";i.click();},

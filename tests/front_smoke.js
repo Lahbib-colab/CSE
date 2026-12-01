@@ -19,7 +19,7 @@ function makeClient(email, pw) {
     document: { getElementById: () => stub(), addEventListener() {}, hidden: false },
     window: { addEventListener() {}, scrollTo() {} }, location: { hash: '' }, navigator: {} };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,adminOrders,ordersCsv,ordersPdf,uploadFile,checkFiles,fileLinks,uploadDroits,openViewer,vDroits,vAdminDroits,bannerDroits,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,adminOrders,ordersCsv,ordersPdf,uploadFile,checkFiles,fileLinks,uploadDroits,openViewer,vDroits,vAdminDroits,bannerDroits,vCheques,vAdminCheques,cvSplit,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
   return ctx.__x;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -85,6 +85,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await a.api('PUT', '/api/dfiles/' + d1.id + '/review', { statut: 'validated' }); await a.api('PUT', '/api/dfiles/' + d2.id + '/review', { statut: 'validated' });
   await c.reload(); ok(c.cur.droits.etat === 'validated' && c.cur.plafond === 300 + 100 + 75 && c.cur.budgetSource === 'bareme', 'budget calculé par le barème (475 €)');
   ok(c.fileLinks({ files: [{ id: 'x', name: 'a.pdf', mime: 'application/pdf' }], statut: 'validated' }, false).includes('data-act="view"'), 'pièces de remboursement ouvrables dans le site');
+  // chèques-vacances : exemple C6 marié 2 enfants (hors gabarit pacsé 1 enfant du test : 70+10+5 = 85 %)
+  ok(c.cur.cvPct === 85, 'taux d’abondement calculé (85 %)');
+  const sp = c.cvSplit(60, 90); ok(sp.total === 600 && sp.abond === 540, '60 € à 90 % = 600 € de chèques-vacances');
+  ok(c.vCheques().includes('Simulateur') && c.vCheques().includes('data-act="cv-new"'), 'page chèques-vacances salarié');
+  const cr = await c.api('POST', '/api/cv/requests', { epargne: 60 }); ok(cr.total === 400, 'demande : 60 € à 85 % = 400 €');
+  await a.reload(); ok(a.vAdminCheques().includes('data-act="cv-ok"'), 'file admin des chèques-vacances');
   // réinitialisation du mot de passe
   const emp = a.db.users.find(u => u.email.startsWith('mehdi'));
   const rs = await a.api('POST', '/api/users/' + emp.id + '/reset', {});
