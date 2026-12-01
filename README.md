@@ -35,6 +35,8 @@ Avec Docker :
 | `CSE_SESSION_HOURS` | durée d’une session | `12` |
 | `CSE_ADMIN_EMAIL`, `CSE_ADMIN_PASSWORD` | crée le premier administrateur si la base est vide (optionnel) | — |
 
+Lanceurs prêts à l’emploi (Windows et Mac/Linux) et mode d’emploi intranet / Internet : voir **GUIDE-INSTALLATION.md**.
+
 ## Mise en ligne (à ne pas oublier)
 
 - **HTTPS obligatoire** : placez le serveur derrière un reverse proxy (Caddy, Nginx, Traefik…) qui gère le certificat, gardez `CSE_HOST=127.0.0.1` et activez `CSE_SECURE_COOKIES=1`.
