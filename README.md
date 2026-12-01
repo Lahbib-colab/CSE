@@ -98,3 +98,7 @@ Lanceurs prêts à l’emploi (Windows et Mac/Linux) et mode d’emploi intranet
 - Le budget annuel suit le barème **dès que le dossier est validé** ; avant, c’est le budget provisoire fixé sur la fiche du salarié. Modifier sa déclaration remet les justificatifs validés en vérification.
 - Les montants du barème fournis par défaut sont **des exemples** à adapter. Le serveur vérifie le type réel des fichiers (PDF, JPEG, PNG, 5 Mo) mais ne lit pas leur contenu : la vérification reste humaine.
 - Les PDF et images s’ouvrent dans une fenêtre du site (lien « Ouvrir dans un nouvel onglet » en secours).
+
+## Images des articles et logos des prestataires
+
+Dans l’administration, les formulaires « Prestataire » et « Article » acceptent une image JPEG ou PNG (2 Mo maximum, vérifiée sur son contenu). Un article sans photo affiche le logo de son prestataire, et à défaut l’initiale. Les images sont stockées dans la base SQLite.

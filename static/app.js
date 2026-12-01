@@ -58,6 +58,27 @@ async function save(method,url,body,okMsg){
 }
 async function act(method,url,body,okMsg){const err=await save(method,url,body,okMsg);if(err)toast(err);return !err;}
 const MAXF=5*1024*1024;
+const MAXI=2*1024*1024;
+function checkImage(f){
+  if(!f)return "";
+  if(f.size>MAXI)return "L’image dépasse 2 Mo.";
+  if(f.size===0)return "L’image est vide.";
+  if(!/\.(jpe?g|png)$/i.test(f.name))return "Image : formats acceptés JPEG et PNG.";
+  return "";
+}
+const thumb=(...o)=>{const x=o.find(v=>v&&v.img);return x?`<img class="thumb" src="/api/images/${esc(x.img)}" alt="" loading="lazy">`:`<span class="mono" aria-hidden="true">${esc(((o[o.length-1]||{}).nom||"?")[0]||"?")}</span>`;};
+async function saveWithImage(method,url,body,file,remove,kind,okMsg){
+  try{
+    const r=await api(method,url,body),id=(r&&r.id)||url.split("/").pop();
+    if(remove)await api("DELETE","/api/images/"+kind+"/"+id);
+    else if(file){
+      const x=await fetch("/api/images/"+kind+"/"+id,{method:"POST",credentials:"same-origin",headers:{"X-CSE":"1","Content-Type":"application/octet-stream","X-Filename":encodeURIComponent(file.name)},body:file});
+      if(!x.ok){let d=null;try{d=await x.json();}catch(e){}throw new Error("Enregistré, mais l’image est refusée : "+((d&&d.error)||x.status));}
+    }
+  }catch(e){try{await reload();renderChrome();render();}catch(x){}return e.message;}
+  try{await reload();}catch(e){}
+  renderChrome();render();if(okMsg)toast(okMsg);return "";
+}
 function checkFiles(files,already){
   if(files.length+already>5)return "Maximum 5 pièces jointes par demande.";
   for(const f of files){
@@ -204,7 +225,7 @@ function pCard(p,admin){
   const n=itemsOf(p.id).filter(i=>i.actif).length;
   const ct=safeLink(p.contact)?`<a href="${esc(p.contact)}" target="_blank" rel="noopener">Site du prestataire</a>`:(p.contact?esc(p.contact):"");
   return `<article class="card${p.actif?"":" off"}">
-    <div class="card-top"><span class="mono" aria-hidden="true">${esc(p.nom[0]||"?")}</span><div><h4>${esc(p.nom)}</h4><span class="pill">${esc(p.cat)}</span></div></div>
+    <div class="card-top">${thumb(p)}<div><h4>${esc(p.nom)}</h4><span class="pill">${esc(p.cat)}</span></div></div>
     <p class="desc">${esc(p.desc)}</p>
     ${p.avantage?`<p class="perk">${esc(p.avantage)}</p>`:""}
     ${p.conditions?`<p class="cond">${esc(p.conditions)}</p>`:""}
@@ -272,7 +293,7 @@ function vBoutique(){
   const cards=list.map(i=>{
     const p=byId(db.partners,i.partnerId),q2=ui.qty[i.id]||1,save=i.pup-i.pu;
     const off=!i.actif||!p.actif,so=stockOf(i)!=="ok";
-    return `<article class="card${off||so?" off":""}"><div class="card-top"><span class="mono" aria-hidden="true">${esc(p.nom[0])}</span><div><span class="cond">${esc(p.nom)}${off?" · "+(i.actif?"prestataire masqué":"retiré de la vente"):""}</span><h4>${esc(i.nom)}</h4>${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}</div></div>
+    return `<article class="card${off||so?" off":""}"><div class="card-top">${thumb(i,p)}<div><span class="cond">${esc(p.nom)}${off?" · "+(i.actif?"prestataire masqué":"retiré de la vente"):""}</span><h4>${esc(i.nom)}</h4>${so?`<span class="pill cancelled">${STOCK[stockOf(i)]}</span>`:""}</div></div>
       <div class="price"><b class="num">${money(i.pu)}</b><s class="num">${money(i.pup)}</s><span class="save">−${money(save)}</span></div>
       <div class="push">${adm?`<button class="btn small" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer de la vente":"Remettre en vente"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button>`:so?`<button class="btn small" disabled>${STOCK[stockOf(i)]}</button>`:`<div class="stepper"><button data-act="qty" data-id="${i.id}" data-d="-1" aria-label="Moins">−</button><span class="num">${q2}</span><button data-act="qty" data-id="${i.id}" data-d="1" aria-label="Plus">+</button></div>
       <button class="btn red small" data-act="add" data-id="${i.id}">Ajouter au panier</button>`}</div></article>`;}).join("");
@@ -423,7 +444,7 @@ function fieldHtml(f,v){
   if(f.type==="checkbox")return `<div class="field check"><label><input type="checkbox" id="${id}"${v?" checked":""}> ${esc(f.label)}</label></div>`;
   let ctl;
   if(f.type==="textarea")ctl=`<textarea id="${id}" rows="3">${esc(v)}</textarea>`;
-  else if(f.type==="file")ctl=`<input id="${id}" type="file" multiple accept="application/pdf,image/jpeg,image/png">`;
+  else if(f.type==="file")ctl=`<input id="${id}" type="file"${f.accept?"":" multiple"} accept="${f.accept||"application/pdf,image/jpeg,image/png"}">`;
   else if(f.type==="select")ctl=`<select id="${id}">${f.options.map(o=>`<option value="${esc(o.v)}"${o.v===v?" selected":""}>${esc(o.l)}</option>`).join("")}</select>`;
   else{const t=f.type==="password"?"password":f.type==="date"?"date":"text";ctl=`<input id="${id}" type="${t}"${f.type==="number"?' inputmode="decimal"':""}${f.ph?` placeholder="${esc(f.ph)}"`:""} value="${esc(v)}" autocomplete="off">`;}
   return `<div class="field"><label for="${id}">${esc(f.label)}${f.req?" *":""}</label>${ctl}${f.hint?`<small class="hint">${esc(f.hint)}</small>`:""}</div>`;
@@ -455,9 +476,13 @@ function partnerForm(p){
     {k:"avantage",label:"Avantage CSE",ph:"Ex. Places de cinéma à tarif réduit"},
     {k:"conditions",label:"Conditions et modalités",type:"textarea"},
     {k:"contact",label:"Lien du prestataire ou contact",ph:"https://… ou e-mail"},
+    {k:"imgf",label:"Logo du prestataire",type:"file",accept:"image/jpeg,image/png",hint:"JPEG ou PNG, 2 Mo maximum (facultatif)."},
+    ...(p&&p.img?[{k:"rmimg",label:"Supprimer le logo actuel",type:"checkbox"}]:[]),
     {k:"actif",label:"Visible par les salariés",type:"checkbox"}],
     onSave(v){
-      return save(p?"PUT":"POST",p?"/api/partners/"+p.id:"/api/partners",v,p?"Prestataire modifié":"Prestataire ajouté");
+      const file=(v.imgf||[])[0],ie=checkImage(file);if(ie)return ie;
+      const {imgf,rmimg,...data}=v;
+      return saveWithImage(p?"PUT":"POST",p?"/api/partners/"+p.id:"/api/partners",data,file,rmimg,"partners",p?"Prestataire modifié":"Prestataire ajouté");
     }});
 }
 function itemForm(it,pid){
@@ -468,10 +493,14 @@ function itemForm(it,pid){
     {k:"pup",label:"Prix public (€)",type:"number",req:1,ph:"13.00"},
     {k:"pu",label:"Prix CSE (€)",type:"number",req:1,ph:"8.00",hint:"La subvention est calculée automatiquement."},
     {k:"stock",label:"Disponibilité",type:"select",options:Object.keys(STOCK).map(k=>({v:k,l:STOCK[k]}))},
+    {k:"imgf",label:"Photo de l’article",type:"file",accept:"image/jpeg,image/png",hint:"JPEG ou PNG, 2 Mo maximum (facultatif). Sans photo, le logo du prestataire est affiché."},
+    ...(it&&it.img?[{k:"rmimg",label:"Supprimer la photo actuelle",type:"checkbox"}]:[]),
     {k:"actif",label:"En vente",type:"checkbox"}],
     onSave(v){
       if(v.pu>v.pup)return "Le prix CSE doit être inférieur ou égal au prix public.";
-      return save(it?"PUT":"POST",it?"/api/items/"+it.id:"/api/items",v,it?"Article modifié":"Article ajouté");
+      const file=(v.imgf||[])[0],ie=checkImage(file);if(ie)return ie;
+      const {imgf,rmimg,...data}=v;
+      return saveWithImage(it?"PUT":"POST",it?"/api/items/"+it.id:"/api/items",data,file,rmimg,"items",it?"Article modifié":"Article ajouté");
     }});
 }
 function userForm(u){

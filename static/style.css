@@ -152,6 +152,7 @@ footer{background:var(--ink);color:#c9c9c9;font-size:13px}
 .card{border:1.5px solid var(--ink);border-radius:12px;padding:18px;background:var(--paper);display:flex;flex-direction:column;gap:10px}
 .card.off{opacity:.6}
 .card-top{display:flex;gap:12px;align-items:center}
+.thumb{width:44px;height:44px;flex:0 0 44px;object-fit:cover;border-radius:10px;background:#fff;border:1px solid var(--line);border-bottom:4px solid var(--red)}
 .mono{width:44px;height:44px;flex:0 0 44px;background:var(--ink);color:#fff;border-radius:10px;display:grid;place-items:center;font-family:var(--font-display);font-weight:900;font-size:20px;border-bottom:4px solid var(--red)}
 .card h4{font-size:18px;font-weight:800;line-height:1.2}
 .card .desc{color:#333;font-size:14px}

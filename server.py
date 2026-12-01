@@ -35,6 +35,7 @@ PBKDF2_ITERS = 240_000
 MAX_BODY = 1_000_000
 MAX_FILE = 5 * 1024 * 1024
 MAX_FILES_PER_REFUND = 5
+MAX_IMAGE = 2 * 1024 * 1024
 SITUATIONS = {"seul": "Seul(e)", "marie": "Marié(e)", "pacse": "Pacsé(e)", "concubin": "Concubin(e) / union libre"}
 COUPLE = ("marie", "pacse", "concubin")
 KINDS = {"famille": "Livret de famille ou attestation de PACS", "domicile": "Justificatif de domicile", "paie": "Dernière fiche de paie"}
@@ -77,6 +78,9 @@ CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY, partner_id TEXT NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
   nom TEXT NOT NULL, pup_c INTEGER NOT NULL, pu_c INTEGER NOT NULL,
   stock TEXT NOT NULL DEFAULT 'ok', actif INTEGER NOT NULL DEFAULT 1, seq INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS images (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created TEXT NOT NULL,
+  UNIQUE(kind, owner_id));
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id),
   statut TEXT NOT NULL, created TEXT, year INTEGER NOT NULL);
@@ -527,14 +531,22 @@ def user_out(r, last=None, docs=None, bar=None):
             "mustChange": bool(r["must_change"])}
 
 
+def attach_images(conn, partners, items):
+    m = {(r["kind"], r["owner_id"]): r["id"] for r in conn.execute("SELECT kind,owner_id,id FROM images")}
+    for p in partners:
+        p["img"] = m.get(("partners", p["id"]))
+    for i in items:
+        i["img"] = m.get(("items", i["id"]))
+
+
 def partner_out(r):
     return {"id": r["id"], "nom": r["nom"], "cat": r["cat"], "desc": r["descr"], "avantage": r["avantage"],
-            "conditions": r["conditions"], "contact": r["contact"], "actif": bool(r["actif"])}
+            "conditions": r["conditions"], "contact": r["contact"], "actif": bool(r["actif"]), "img": None}
 
 
 def item_out(r):
     return {"id": r["id"], "partnerId": r["partner_id"], "nom": r["nom"], "pup": euros(r["pup_c"]),
-            "pu": euros(r["pu_c"]), "stock": r["stock"], "actif": bool(r["actif"])}
+            "pu": euros(r["pu_c"]), "stock": r["stock"], "actif": bool(r["actif"]), "img": None}
 
 
 def refund_out(r, files=None):
@@ -614,6 +626,7 @@ def bootstrap(ctx):
     d["docs"] = [{"id": r["id"], "titre": r["titre"], "desc": r["descr"], "url": r["url"]} for r in conn.execute("SELECT * FROM docs ORDER BY seq")]
     d["site"] = site_out(conn)
     d["refundRules"] = rules_out(conn)
+    attach_images(conn, d["partners"], d["items"])
     return {"me": u["id"], "db": d}
 
 
@@ -797,6 +810,7 @@ def update_partner(ctx, pid):
 
 def delete_partner(ctx, pid):
     with tx(ctx.conn) as conn:
+        conn.execute("DELETE FROM images WHERE (kind='items' AND owner_id IN (SELECT id FROM items WHERE partner_id=?)) OR (kind='partners' AND owner_id=?)", (pid, pid))
         if conn.execute("DELETE FROM partners WHERE id=?", (pid,)).rowcount == 0:
             raise ApiError(404, "Prestataire introuvable.")
     return {"ok": True}
@@ -852,6 +866,7 @@ def update_item(ctx, iid):
 
 def delete_item(ctx, iid):
     with tx(ctx.conn) as conn:
+        conn.execute("DELETE FROM images WHERE kind='items' AND owner_id=?", (iid,))
         if conn.execute("DELETE FROM items WHERE id=?", (iid,)).rowcount == 0:
             raise ApiError(404, "Article introuvable.")
     return {"ok": True}
@@ -1118,6 +1133,38 @@ def create_refund(ctx):
     return {"id": rid, "ref": ref, "estimation": euros(est)}
 
 
+def upload_image(ctx, kind, oid):
+    table = {"partners": "partners", "items": "items"}.get(kind)
+    if not table:
+        raise ApiError(404, "Type inconnu.")
+    data = ctx.raw
+    if not data or len(data) > MAX_IMAGE:
+        raise ApiError(400 if not data else 413, "Image vide." if not data else "Image trop lourde : 2 Mo maximum.")
+    mime = detect_mime(data)
+    if mime not in ("image/jpeg", "image/png"):
+        raise ApiError(400, "Format non accepté : envoyez une image JPEG ou PNG.")
+    iid = new_id()
+    with tx(ctx.conn) as conn:
+        if not conn.execute("SELECT 1 FROM %s WHERE id=?" % table, (oid,)).fetchone():
+            raise ApiError(404, "Élément introuvable.")
+        conn.execute("DELETE FROM images WHERE kind=? AND owner_id=?", (kind, oid))
+        conn.execute("INSERT INTO images(id,kind,owner_id,mime,data,created) VALUES (?,?,?,?,?,?)", (iid, kind, oid, mime, data, now_iso()))
+    return {"id": iid}
+
+
+def delete_image(ctx, kind, oid):
+    with tx(ctx.conn) as conn:
+        conn.execute("DELETE FROM images WHERE kind=? AND owner_id=?", (kind, oid))
+    return {"ok": True}
+
+
+def get_image(ctx, iid):
+    r = ctx.conn.execute("SELECT mime,data FROM images WHERE id=?", (iid,)).fetchone()
+    if not r:
+        raise ApiError(404, "Image introuvable.")
+    return Raw(bytes(r["data"]), r["mime"], {"Cache-Control": "private, max-age=86400", "Content-Disposition": "inline"})
+
+
 def detect_mime(data):
     if data[:5] == b"%PDF-":
         return "application/pdf"
@@ -1261,6 +1308,9 @@ route("GET", r"/api/bootstrap", bootstrap, "user")
 route("POST", r"/api/me/password", change_password, "user")
 route("POST", r"/api/orders", create_order, "user")
 route("PATCH", r"/api/orders/([0-9a-f]+)", set_order_status, "user")
+route("POST", r"/api/images/(partners|items)/([\w-]+)", upload_image, "admin")
+route("DELETE", r"/api/images/(partners|items)/([\w-]+)", delete_image, "admin")
+route("GET", r"/api/images/([0-9a-f]+)", get_image, "user")
 route("PUT", r"/api/me/droits", set_droits, "user")
 route("POST", r"/api/droits/files/([a-z]+)", upload_droits_file, "user")
 route("GET", r"/api/dfiles/([0-9a-f]+)", get_droits_file, "user")
@@ -1320,8 +1370,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        merged = self.security_headers()
+        merged = {"Cache-Control": "no-store"}
+        merged.update(self.security_headers())
         merged.update(extra or {})  # un en-tête fourni remplace celui par défaut (jamais de doublon)
         for k, v in merged.items():
             self.send_header(k, v)
@@ -1440,7 +1490,7 @@ class Handler(BaseHTTPRequestHandler):
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 raise ApiError(403, "Origine refusée.")
-            if fn in (upload_file, upload_droits_file):
+            if fn in (upload_file, upload_droits_file, upload_image):
                 ctx.raw = self.read_raw()
                 ctx.filename = self.headers.get("X-Filename")
             else:

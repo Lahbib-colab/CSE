@@ -535,6 +535,47 @@ class ApiTests(unittest.TestCase):
         other = self.sal().call("GET", "/api/bootstrap")[1]["db"]
         self.assertEqual(len(other["users"]), 1)
 
+    def test_images_partners_and_items(self):
+        a, c = self.admin(), self.sal()
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+        def up(cl, kind, oid, data, name="logo.png"):
+            h = {"X-CSE": "1", "Content-Type": "application/octet-stream", "X-Filename": name, "Cookie": cl.cookie}
+            conn = http.client.HTTPConnection("127.0.0.1", cl.port, timeout=15)
+            try:
+                conn.request("POST", "/api/images/%s/%s" % (kind, oid), body=data, headers=h)
+                r = conn.getresponse()
+                return r.status, json.loads(r.read())
+            finally:
+                conn.close()
+        pid = a.call("POST", "/api/partners", {"nom": "Logo Test", "cat": "Services", "desc": "d"})[1]["id"]
+        iid = a.call("POST", "/api/items", {"partnerId": pid, "nom": "Art", "pup": 10, "pu": 5, "stock": "ok", "actif": True})[1]["id"]
+        self.assertEqual(up(c, "partners", pid, png)[0], 403)  # salarié interdit
+        self.assertEqual(up(a, "partners", pid, b"%PDF-1.4 x")[0], 400)  # PDF refusé
+        self.assertEqual(up(a, "partners", pid, b"MZevil")[0], 400)
+        self.assertEqual(up(a, "partners", pid, b"\xff\xd8\xff" + b"0" * (2 * 1024 * 1024 + 1))[0], 413)
+        self.assertEqual(up(a, "partners", "inconnu", png)[0], 404)
+        st, r = up(a, "partners", pid, png)
+        self.assertEqual(st, 200, r)
+        first = r["id"]
+        st, r = up(a, "partners", pid, png, "autre.png")  # remplacement
+        self.assertNotEqual(r["id"], first)
+        self.assertEqual(up(a, "items", iid, png)[0], 200)
+        db = c.call("GET", "/api/bootstrap")[1]["db"]
+        p = [x for x in db["partners"] if x["id"] == pid][0]
+        self.assertEqual(p["img"], r["id"])
+        self.assertTrue([x for x in db["items"] if x["id"] == iid][0]["img"])
+        st, body, resp = c.call("GET", "/api/images/" + r["id"], raw=True)
+        self.assertEqual((st, body), (200, png))
+        self.assertEqual(resp.getheader("Content-Type"), "image/png")
+        self.assertEqual(len(resp.msg.get_all("Cache-Control")), 1)
+        self.assertEqual(Client(self.port).call("GET", "/api/images/" + r["id"], raw=True)[0], 401)
+        self.assertEqual(c.call("DELETE", "/api/images/partners/" + pid)[0], 403)
+        self.assertEqual(a.call("DELETE", "/api/images/partners/" + pid)[0], 200)
+        self.assertIsNone([x for x in a.call("GET", "/api/bootstrap")[1]["db"]["partners"] if x["id"] == pid][0]["img"])
+        self.assertEqual(a.call("DELETE", "/api/partners/" + pid)[0], 200)
+        self.assertEqual(a.call("GET", "/api/images/" + first, raw=True)[0], 404)
+
     def test_sql_injection_is_inert(self):
         a = self.admin()
         st, r = a.call("POST", "/api/partners", {"nom": "x'); DROP TABLE users;--", "cat": "Services", "desc": "d"})
