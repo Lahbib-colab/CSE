@@ -739,6 +739,8 @@ def site_out(conn):
     out = dict(SITE_DEFAULT)
     for r in conn.execute("SELECT key,value FROM meta WHERE key LIKE 'site_%'"):
         out[r["key"][5:]] = r["value"]
+    logo = conn.execute("SELECT id FROM images WHERE kind='site' AND owner_id='logo'").fetchone()
+    out["logo"] = logo["id"] if logo else None
     return out
 
 
@@ -1295,8 +1297,8 @@ def create_refund(ctx):
 
 
 def upload_image(ctx, kind, oid):
-    table = {"partners": "partners", "items": "items"}.get(kind)
-    if not table:
+    table = {"partners": "partners", "items": "items", "site": None}.get(kind, False)
+    if table is False or (kind == "site" and oid != "logo"):
         raise ApiError(404, "Type inconnu.")
     data = ctx.raw
     if not data or len(data) > MAX_IMAGE:
@@ -1306,7 +1308,7 @@ def upload_image(ctx, kind, oid):
         raise ApiError(400, "Format non accepté : envoyez une image JPEG ou PNG.")
     iid = new_id()
     with tx(ctx.conn) as conn:
-        if not conn.execute("SELECT 1 FROM %s WHERE id=?" % table, (oid,)).fetchone():
+        if table and not conn.execute("SELECT 1 FROM %s WHERE id=?" % table, (oid,)).fetchone():
             raise ApiError(404, "Élément introuvable.")
         conn.execute("DELETE FROM images WHERE kind=? AND owner_id=?", (kind, oid))
         conn.execute("INSERT INTO images(id,kind,owner_id,mime,data,created) VALUES (?,?,?,?,?,?)", (iid, kind, oid, mime, data, now_iso()))
@@ -1314,9 +1316,18 @@ def upload_image(ctx, kind, oid):
 
 
 def delete_image(ctx, kind, oid):
+    if kind not in ("partners", "items", "site"):
+        raise ApiError(404, "Type inconnu.")
     with tx(ctx.conn) as conn:
         conn.execute("DELETE FROM images WHERE kind=? AND owner_id=?", (kind, oid))
     return {"ok": True}
+
+
+def get_logo(ctx, iid):
+    r = ctx.conn.execute("SELECT mime,data FROM images WHERE id=? AND kind='site'", (iid,)).fetchone()
+    if not r:
+        raise ApiError(404, "Logo introuvable.")
+    return Raw(bytes(r["data"]), r["mime"], {"Cache-Control": "public, max-age=86400", "Content-Disposition": "inline"})
 
 
 def get_image(ctx, iid):
@@ -1433,7 +1444,7 @@ class Raw:
 def public_config(ctx):
     empty = ctx.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
     site = site_out(ctx.conn)
-    return {"setup": empty, "siteName": site["nom"], "contactEmail": site["email"], "contactTel": site["tel"]}
+    return {"setup": empty, "siteName": site["nom"], "contactEmail": site["email"], "contactTel": site["tel"], "logo": site["logo"]}
 
 
 def setup_admin(ctx):
@@ -1469,8 +1480,9 @@ route("GET", r"/api/bootstrap", bootstrap, "user")
 route("POST", r"/api/me/password", change_password, "user")
 route("POST", r"/api/orders", create_order, "user")
 route("PATCH", r"/api/orders/([0-9a-f]+)", set_order_status, "user")
-route("POST", r"/api/images/(partners|items)/([\w-]+)", upload_image, "admin")
-route("DELETE", r"/api/images/(partners|items)/([\w-]+)", delete_image, "admin")
+route("POST", r"/api/images/(partners|items|site)/([\w-]+)", upload_image, "admin")
+route("GET", r"/api/logo/([0-9a-f]+)", get_logo, None)
+route("DELETE", r"/api/images/(partners|items|site)/([\w-]+)", delete_image, "admin")
 route("GET", r"/api/images/([0-9a-f]+)", get_image, "user")
 route("PUT", r"/api/cv", put_cv, "admin")
 route("POST", r"/api/cv/choice", set_cv_choice, "user")

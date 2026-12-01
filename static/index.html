@@ -57,15 +57,17 @@
 <section id="app" hidden>
   <header class="topbar">
     <div class="topbar-in">
+      <button class="btn ghost small menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="nav-main"></button>
       <a class="logo" href="#accueil"><span class="logo-mark">C</span><span id="site-name">CSE</span></a>
       <span class="mode" id="mode"></span>
-      <a class="btn ghost small cartbtn" href="#panier" id="cart-link">Panier <span class="badge" id="cart-count">0</span></a>
+      <a class="btn ghost small cartbtn" href="#panier" id="cart-link"><span class="lbl">Panier</span> <span class="badge" id="cart-count">0</span></a>
       <div class="user-chip">
         <span class="avatar" id="avatar"></span>
         <span class="who"><b id="user-name"></b><span class="role" id="user-role"></span></span>
       </div>
-      <button class="btn ghost small" id="chpw">Mot de passe</button>
-      <button class="btn ghost small" id="logout">Se déconnecter</button>
+      <button class="btn ghost small theme-btn" id="theme" type="button"></button>
+      <button class="btn ghost small" id="chpw"><span class="lbl">Mot de passe</span></button>
+      <button class="btn ghost small" id="logout"><span class="lbl">Se déconnecter</span></button>
     </div>
   </header>
   <nav class="mainnav" aria-label="Navigation principale"><div class="nav-in" id="nav-main"></div></nav>

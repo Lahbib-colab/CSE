@@ -628,6 +628,34 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("PUT", "/api/cv", {**cv, "actif": False})[0], 200)
         a.call("PUT", "/api/cv", cv)
 
+    def test_site_logo(self):
+        a, c = self.admin(), self.sal()
+        png = b"\x89PNG\r\n\x1a\n" + b"1" * 64
+
+        def up(cl, data):
+            h = {"X-CSE": "1", "Content-Type": "application/octet-stream", "X-Filename": "logo.png", "Cookie": cl.cookie}
+            conn = http.client.HTTPConnection("127.0.0.1", cl.port, timeout=15)
+            try:
+                conn.request("POST", "/api/images/site/logo", body=data, headers=h)
+                r = conn.getresponse()
+                return r.status, json.loads(r.read())
+            finally:
+                conn.close()
+        self.assertIsNone(Client(self.port).call("GET", "/api/config")[1].get("logo"))
+        self.assertEqual(up(c, png)[0], 403)
+        self.assertEqual(up(a, b"GIF89a")[0], 400)
+        st, r = up(a, png)
+        self.assertEqual(st, 200, r)
+        lid = r["id"]
+        self.assertEqual(c.call("GET", "/api/bootstrap")[1]["db"]["site"]["logo"], lid)
+        self.assertEqual(Client(self.port).call("GET", "/api/config")[1]["logo"], lid)  # visible avant connexion
+        st, body, resp = Client(self.port).call("GET", "/api/logo/" + lid, raw=True)
+        self.assertEqual((st, body), (200, png))
+        self.assertEqual(a.call("DELETE", "/api/images/partners/inconnu")[0], 200)
+        self.assertEqual(c.call("DELETE", "/api/images/site/logo")[0], 403)
+        self.assertEqual(a.call("DELETE", "/api/images/site/logo")[0], 200)
+        self.assertIsNone(c.call("GET", "/api/bootstrap")[1]["db"]["site"]["logo"])
+
     def test_sql_injection_is_inert(self):
         a = self.admin()
         st, r = a.call("POST", "/api/partners", {"nom": "x'); DROP TABLE users;--", "cat": "Services", "desc": "d"})

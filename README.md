@@ -118,3 +118,10 @@ Le dossier `docs/` contient une **version de démonstration autonome** (un seul 
 
 Activation : sur GitHub, **Settings → Pages → Build and deployment → Source : Deploy from a branch → Branch : `main`, dossier `/docs` → Save**. Le site est alors disponible sur `https://lahbib-colab.github.io/CSE/`.
 Comptes d’essai (affichés sur l’écran de connexion) : `admin@cse.test` / `Admin2026!`, `camille.laurent@cse.test` / `Camille2026!`, `mehdi.benali@cse.test` / `Mehdi2026!`.
+
+## Interface : navigation, icônes, logo et mode sombre
+
+- Navigation sans barre de défilement : les menus passent à la ligne sur ordinateur (l’administration est rangée en quatre groupes : Gestion, Catalogue, Salariés, Site) et, sur téléphone, s’ouvrent via le bouton « Menu » sous forme de tuiles.
+- Icônes sur le menu et sur les boutons d’action.
+- **Logo** : Administration → Contenu du site → « Modifier les coordonnées et le logo » (JPEG ou PNG, 2 Mo maximum). Il s’affiche dans l’en-tête et sur l’écran de connexion.
+- **Mode sombre** : bouton lune/soleil dans l’en-tête ; le choix est mémorisé dans le navigateur (par défaut, celui de l’appareil).
