@@ -111,3 +111,10 @@ Le **CSE propose** chaque année des chèques-vacances à chaque salarié, **san
 - **Salarié** (page « Chèques-vacances ») : voit son offre et le détail du calcul, choisit « Je souhaite en bénéficier » ou « Non merci », peut changer d’avis tant que les chèques ne sont pas remis.
 - **Administrateur** : modifie le barème, voit pour chaque salarié le droit, la part du CSE, le reste à payer, l’état du dossier et le choix, puis marque les chèques comme remis (dossier de droits validé obligatoire ; montants figés à la remise).
 - Les montants et taux par défaut sont **des exemples** à adapter.
+
+## Démonstration en ligne (GitHub Pages)
+
+Le dossier `docs/` contient une **version de démonstration autonome** (un seul fichier, sans serveur) : les données restent dans le navigateur de chaque visiteur et les fichiers sont limités à 600 Ko. Ce n’est pas le vrai site (qui nécessite `server.py`), mais la même interface pour la tester.
+
+Activation : sur GitHub, **Settings → Pages → Build and deployment → Source : Deploy from a branch → Branch : `main`, dossier `/docs` → Save**. Le site est alors disponible sur `https://lahbib-colab.github.io/CSE/`.
+Comptes d’essai (affichés sur l’écran de connexion) : `admin@cse.test` / `Admin2026!`, `camille.laurent@cse.test` / `Camille2026!`, `mehdi.benali@cse.test` / `Mehdi2026!`.
