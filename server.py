@@ -3,9 +3,8 @@
 
 Bibliothèque standard uniquement (Python 3.9 ou plus récent). Aucune installation requise.
 
-Démarrage rapide :
-    python3 server.py --demo                      # données et comptes de démonstration
-    CSE_ADMIN_EMAIL=... CSE_ADMIN_PASSWORD=... python3 server.py   # première installation
+Démarrage : python3 server.py, puis ouvrir le site : la première visite propose de créer
+le compte administrateur (ou définir CSE_ADMIN_EMAIL et CSE_ADMIN_PASSWORD avant le démarrage).
 """
 import argparse
 import csv
@@ -236,9 +235,9 @@ def v_link(v, label):
 
 
 # ----------------------------------------------------------------------------
-# Base de données : initialisation et données de démonstration
+# Base de données : initialisation
 # ----------------------------------------------------------------------------
-def init_db(demo=False):
+def init_db():
     conn = connect()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
@@ -248,100 +247,13 @@ def init_db(demo=False):
             conn.executemany("INSERT INTO refund_rules VALUES (?,?,?,?,?,?)", rules)
         for k, v in SITE_DEFAULT.items():
             conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", ("site_" + k, v))
-        has_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0
-        if not has_users:
-            if demo:
-                seed_demo(conn)
-            else:
-                email = os.environ.get("CSE_ADMIN_EMAIL", "").strip().lower()
-                pw = os.environ.get("CSE_ADMIN_PASSWORD", "")
-                generated = False
-                if not email:
-                    email = "admin@cse.local"
-                if len(pw) < 8:
-                    pw = secrets.token_urlsafe(12)
-                    generated = True
-                conn.execute(
-                    "INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)",
-                    (new_id(), email, "Administrateur CSE", None, "admin", 0, 1, hash_pw(pw), now_iso()),
-                )
-                print("\n  Compte administrateur créé : %s" % email)
-                if generated:
-                    print("  Mot de passe généré (à changer après la première connexion) : %s\n" % pw)
+        email = os.environ.get("CSE_ADMIN_EMAIL", "").strip().lower()
+        pw = os.environ.get("CSE_ADMIN_PASSWORD", "")
+        if email and len(pw) >= 8 and conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+            conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)",
+                         (new_id(), email, "Administrateur CSE", None, "admin", 0, 1, hash_pw(pw), now_iso()))
+            print("\n  Compte administrateur créé : %s" % email)
     conn.close()
-
-
-def seed_demo(conn):
-    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('demo','1')")
-    users = {}
-    for email, nom, mat, role, pw, plafond in [
-        ("admin@cse.test", "Administrateur CSE", None, "admin", "Admin2026!", 0),
-        ("camille.laurent@cse.test", "Camille Laurent", "EMP001", "salarie", "Camille2026!", 300),
-        ("mehdi.benali@cse.test", "Mehdi Benali", "EMP002", "salarie", "Mehdi2026!", 300),
-    ]:
-        uid = new_id()
-        users[email] = uid
-        conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)",
-                     (uid, email, nom, mat, role, cents(plafond), 1, hash_pw(pw), now_iso()))
-    partners = [
-        ("p_jdb", "Jeff de Bruges", "Gastronomie", "Chocolatier belge : ballotins, coffrets et truffes pour les fêtes de fin d’année.",
-         "Prix CSE sur les coffrets de fin d’année", "Commande groupée. Retrait au local du CSE après validation."),
-        ("p_ugc", "UGC", "Billetterie", "Places de cinéma en e-billet, utilisables dans les cinémas du réseau.",
-         "Places de cinéma à tarif réduit", "E-billets envoyés par e-mail après validation de la commande."),
-        ("p_parc", "Parc Astérix", "Loisirs", "Billets d’entrée à la journée pour le parc, en famille ou entre collègues.",
-         "Billet journée à tarif CSE", "Billets datés à utiliser avant la fin de saison."),
-        ("p_deca", "Décathlon", "Sport et bien-être", "Avantage direct en magasin : présentez votre carte salarié au moment de payer.",
-         "Remise sur présentation de la carte salarié", "Sans commande. Modalités précisées par le CSE."),
-    ]
-    for i, (pid, nom, cat, d, av, co) in enumerate(partners, 1):
-        conn.execute("INSERT INTO partners VALUES (?,?,?,?,?,?,?,?,?)", (pid, nom, cat, d, av, co, "", 1, i))
-    items = [
-        ("i_ballotin", "p_jdb", "Ballotin Chocolats de Noël Artisans (500g)", 34, 22),
-        ("i_coffret", "p_jdb", "Coffret Truffes & Orangettes Fin d’Année (350g)", 26, 16),
-        ("i_ugc1", "p_ugc", "Place de cinéma UGC (e-billet)", 13, 8),
-        ("i_ugc5", "p_ugc", "Lot de 5 places UGC (e-billets)", 65, 38),
-        ("i_parc", "p_parc", "Billet journée Parc Astérix (adulte)", 58, 42),
-    ]
-    for i, (iid, pid, nom, pup, pu) in enumerate(items, 1):
-        conn.execute("INSERT INTO items VALUES (?,?,?,?,?,?,?,?)", (iid, pid, nom, cents(pup), cents(pu), "ok", 1, i))
-    year = date.today().year
-    orders = [
-        ("CSE-%d-104" % year, "mehdi.benali@cse.test", [("i_ballotin", 2)]),
-        ("CSE-%d-098" % year, "camille.laurent@cse.test", [("i_ballotin", 3), ("i_coffret", 1)]),
-    ]
-    names = {p[0]: p[1] for p in partners}
-    for ref, email, lines in orders:
-        oid = new_id()
-        conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (oid, ref, users[email], "validated", None, year))
-        for iid, q in lines:
-            it = next(x for x in items if x[0] == iid)
-            conn.execute(
-                "INSERT INTO order_lines(order_id,item_id,partner_id,partner,nom,qte,pu_c,pup_c) VALUES (?,?,?,?,?,?,?,?)",
-                (oid, iid, it[1], names[it[1]], it[2], q, cents(it[4]), cents(it[3])))
-    news = [
-        ("Commandes groupées de fin d’année ouvertes", "2026-11-18", "Commandez vos chocolats et coffrets dans la boutique. Le retrait se fait au local du CSE une fois la commande validée."),
-        ("Nouveau partenaire : billetterie UGC", "2026-11-10", "Les places de cinéma UGC sont disponibles au tarif CSE dans la boutique, à l’unité ou par lot de cinq."),
-        ("Votre budget de subvention annuel", "2026-09-01", "Chaque salarié dispose d’un budget de subvention annuel, affiché sur la page d’accueil. Il baisse à chaque commande non annulée."),
-    ]
-    for i, (t, d, x) in enumerate(news, 1):
-        conn.execute("INSERT INTO news VALUES (?,?,?,?,?)", (new_id(), t, d, x, i))
-    events = [
-        ("Date limite des commandes de Noël", "2026-12-12", "Boutique en ligne", "Dernier jour pour commander les chocolats et coffrets de fin d’année."),
-        ("Remise des commandes de Noël", "2026-12-16", "Local du CSE", "Retrait des commandes prêtes, de 12h à 14h."),
-        ("Permanence billetterie", "2027-01-14", "Local du CSE", "Remise des e-billets et des questions sur vos subventions."),
-    ]
-    for i, (t, d, l, x) in enumerate(events, 1):
-        conn.execute("INSERT INTO events VALUES (?,?,?,?,?,?)", (new_id(), t, d, l, x, i))
-    docs = [
-        ("Règlement des prestations du CSE", "Conditions d’accès, budget de subvention et modalités de commande."),
-        ("Compte rendu de la dernière réunion", "Décisions et budgets votés."),
-        ("Formulaire de demande de subvention", "À remettre au secrétariat du CSE."),
-    ]
-    for i, (t, d) in enumerate(docs, 1):
-        conn.execute("INSERT INTO docs VALUES (?,?,?,?,?)", (new_id(), t, d, "", i))
-    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('site_nom','CSE · Espace salariés')")
-    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('site_adresse','Local du CSE, bâtiment A, rez-de-chaussée')")
-    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('site_permanence','Mardi et jeudi, de 12h à 14h')")
 
 
 # ----------------------------------------------------------------------------
@@ -972,15 +884,23 @@ class Raw:
 
 
 def public_config(ctx):
-    demo = ctx.conn.execute("SELECT value FROM meta WHERE key='demo'").fetchone()
-    cfg = {"demo": bool(demo), "siteName": site_out(ctx.conn)["nom"]}
-    if demo:
-        cfg["tests"] = [
-            {"email": "admin@cse.test", "nom": "Administrateur CSE", "note": "Gère le site, les partenaires et les commandes", "pw": "Admin2026!"},
-            {"email": "camille.laurent@cse.test", "nom": "Camille Laurent", "note": "Salariée · EMP001", "pw": "Camille2026!"},
-            {"email": "mehdi.benali@cse.test", "nom": "Mehdi Benali", "note": "Salarié · EMP002", "pw": "Mehdi2026!"},
-        ]
-    return cfg
+    empty = ctx.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+    return {"setup": empty, "siteName": site_out(ctx.conn)["nom"]}
+
+
+def setup_admin(ctx):
+    """Création du premier compte administrateur, possible uniquement tant qu'aucun compte n'existe."""
+    b = ctx.body
+    email = v_email(b)
+    nom = v_str(b, "nom", "Nom et prénom", 100, True)
+    pw = b.get("pw")
+    if not isinstance(pw, str) or len(pw) < 8:
+        raise ApiError(400, "Le mot de passe doit contenir au moins 8 caractères.")
+    with tx(ctx.conn) as conn:
+        if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0:
+            raise ApiError(409, "L’installation est déjà terminée.")
+        conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)", (new_id(), email, nom, None, "admin", 0, 1, hash_pw(pw), now_iso()))
+    return {"ok": True}
 
 
 # ----------------------------------------------------------------------------
@@ -995,6 +915,7 @@ def route(method, pattern, fn, auth="user"):
 
 route("GET", r"/api/config", public_config, None)
 route("POST", r"/api/login", login, None)
+route("POST", r"/api/setup", setup_admin, None)
 route("POST", r"/api/logout", logout, "user")
 route("GET", r"/api/bootstrap", bootstrap, "user")
 route("POST", r"/api/me/password", change_password, "user")
@@ -1194,9 +1115,8 @@ def main():
     ap = argparse.ArgumentParser(description="Serveur du site CSE")
     ap.add_argument("--host", default=os.environ.get("CSE_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("CSE_PORT", "8080")))
-    ap.add_argument("--demo", action="store_true", help="crée des comptes et des données de démonstration si la base est vide")
     args = ap.parse_args()
-    init_db(demo=args.demo)
+    init_db()
     srv = make_server(args.host, args.port)
     print("Site CSE disponible sur http://%s:%d (base : %s)" % (args.host, args.port, DB_PATH))
     try:

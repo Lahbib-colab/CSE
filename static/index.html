@@ -20,7 +20,7 @@
   </div>
   <div class="form-pane">
     <div class="form-box">
-      <h2>Connexion</h2>
+      <div id="login-part"><h2>Connexion</h2>
       <p class="sub">Entrez votre adresse e-mail et votre mot de passe.</p>
       <div id="login-error" class="error" role="alert" hidden></div>
       <form id="login-form" autocomplete="off" novalidate>
@@ -36,11 +36,17 @@
           </div>
         </div>
         <button class="btn red block" type="submit" id="login-btn">Se connecter</button>
+      </form></div>
+      <form id="setup-form" autocomplete="off" novalidate hidden>
+        <h2>Première installation</h2>
+        <p class="sub">Créez le compte administrateur du CSE. Il pourra ensuite créer les comptes des salariés.</p>
+        <div id="setup-error" class="error" role="alert" hidden></div>
+        <div class="field"><label for="s-nom">Nom et prénom</label><input id="s-nom" type="text"></div>
+        <div class="field"><label for="s-email">Adresse e-mail</label><input id="s-email" type="text" inputmode="email" autocapitalize="none" spellcheck="false"></div>
+        <div class="field"><label for="s-pw">Mot de passe (8 caractères minimum)</label><input id="s-pw" type="password"></div>
+        <div class="field"><label for="s-pw2">Confirmer le mot de passe</label><input id="s-pw2" type="password"></div>
+        <button class="btn red block" type="submit" id="setup-btn">Créer le compte administrateur</button>
       </form>
-      <div class="tests" id="tests-box" hidden>
-        <h3>Comptes de test</h3>
-        <div class="test-list" id="test-list"></div>
-      </div>
     </div>
   </div>
 </section>

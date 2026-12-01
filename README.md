@@ -5,24 +5,25 @@ Site de CSE (commandes groupées, partenaires, remboursements) avec **base SQLit
 
 ## Démarrer
 
-Essai (comptes et données d’exemple, affichés sur l’écran de connexion) :
+    python3 server.py
+    # puis ouvrir http://127.0.0.1:8080
 
-    python3 server.py --demo
-    # http://127.0.0.1:8080
+À la **première visite** (base vide), le site propose de créer le compte administrateur : nom, e-mail, mot de passe.
+Ce formulaire disparaît dès qu'un compte existe. Ensuite, l'administrateur crée les comptes des salariés
+(page **Salariés** : e-mail, matricule, budget annuel, mot de passe initial) et chacun peut changer son mot de passe
+(bouton **Mot de passe**). Il n'y a ni compte ni donnée d'exemple.
 
-Production (première installation, base vide) :
+Astuce : créez le compte administrateur vous-même juste après le démarrage, avant d'exposer le site sur Internet.
+Vous pouvez aussi le créer sans passer par le navigateur :
 
-    CSE_ADMIN_EMAIL=admin@votre-cse.fr CSE_ADMIN_PASSWORD='un-mot-de-passe-solide' \
-    CSE_SECURE_COOKIES=1 CSE_HOST=127.0.0.1 python3 server.py
+    CSE_ADMIN_EMAIL=admin@votre-cse.fr CSE_ADMIN_PASSWORD='un-mot-de-passe-solide' python3 server.py
 
-Sans `CSE_ADMIN_PASSWORD`, un mot de passe aléatoire est affiché une seule fois au premier démarrage.
-Le compte administrateur ajoute ensuite les salariés (page **Salariés**) et change son mot de passe (bouton **Mot de passe**).
+Production : `CSE_SECURE_COOKIES=1 CSE_HOST=127.0.0.1 python3 server.py` derrière un reverse proxy HTTPS.
 
 Avec Docker :
 
     docker build -t cse-site .
-    docker run -d -p 8080:8080 -v cse-data:/data \
-      -e CSE_ADMIN_EMAIL=admin@votre-cse.fr -e CSE_ADMIN_PASSWORD='…' -e CSE_SECURE_COOKIES=1 cse-site
+    docker run -d -p 8080:8080 -v cse-data:/data -e CSE_SECURE_COOKIES=1 cse-site
 
 ## Variables d’environnement
 
@@ -32,12 +33,11 @@ Avec Docker :
 | `CSE_HOST` / `CSE_PORT` | adresse et port d’écoute | `127.0.0.1` / `8080` |
 | `CSE_SECURE_COOKIES` | `1` : cookie `Secure` + HSTS (à activer derrière HTTPS) | désactivé |
 | `CSE_SESSION_HOURS` | durée d’une session | `12` |
-| `CSE_ADMIN_EMAIL`, `CSE_ADMIN_PASSWORD` | compte créé si la base est vide | `admin@cse.local`, aléatoire |
+| `CSE_ADMIN_EMAIL`, `CSE_ADMIN_PASSWORD` | crée le premier administrateur si la base est vide (optionnel) | — |
 
 ## Mise en ligne (à ne pas oublier)
 
 - **HTTPS obligatoire** : placez le serveur derrière un reverse proxy (Caddy, Nginx, Traefik…) qui gère le certificat, gardez `CSE_HOST=127.0.0.1` et activez `CSE_SECURE_COOKIES=1`.
-- **Ne lancez jamais `--demo` en production** : les mots de passe d’exemple sont publics.
 - **Sauvegarde** : copiez le fichier SQLite (`sqlite3 cse.sqlite3 ".backup sauvegarde.sqlite3"`, serveur arrêté ou non), par exemple chaque nuit.
 - Derrière un proxy, tous les clients ont la même adresse IP côté serveur : la limitation de tentatives se fait alors surtout par adresse e-mail (5 échecs / 10 min).
 - Une seule instance du serveur par fichier de base.
@@ -59,13 +59,13 @@ Avec Docker :
 
 ## Tests
 
-    python3 -I -m unittest discover -s tests          # API : rôles, budget, stocks, plafonds, sécurité (28 tests)
-    python3 server.py --demo --port 8099 &            # puis :
-    node tests/front_smoke.js http://127.0.0.1:8099   # interface contre le vrai serveur (Node 18+)
+    python3 -I -m unittest discover -s tests          # API : rôles, budget, stocks, plafonds, sécurité (30 tests)
+    python3 tests/serve_seeded.py 8099 &              # serveur jetable avec comptes d'exemple (tests uniquement)
+    node tests/front_smoke.js http://127.0.0.1:8099   # interface contre ce serveur (Node 18+)
 
 ## Contenu
 
     server.py        API, base SQLite, authentification, fichiers statiques
     static/          interface (index.html, app.js, style.css)
-    tests/           tests automatisés
+    tests/           tests automatisés (les comptes d'exemple n'existent que là)
     Dockerfile

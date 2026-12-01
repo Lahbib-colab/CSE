@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
 _tmp = tempfile.TemporaryDirectory()
 os.environ["CSE_DB"] = str(Path(_tmp.name) / "test.sqlite3")
 import server  # noqa: E402
@@ -52,7 +53,10 @@ class Client:
 class ApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        server.init_db(demo=True)
+        server.init_db()
+        from seed import seed_demo
+        with server.tx(server.connect()) as conn:
+            seed_demo(conn)
         cls.srv = server.make_server("127.0.0.1", 0)
         cls.port = cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -70,6 +74,36 @@ class ApiTests(unittest.TestCase):
         c = Client(self.port)
         self.assertEqual(c.login(who, pw)[0], 200)
         return c
+
+    # --- installation ---
+    def test_setup_only_when_empty(self):
+        self.assertFalse(Client(self.port).call("GET", "/api/config")[1]["setup"])
+        st, r = Client(self.port).call("POST", "/api/setup", {"email": "x@y.fr", "nom": "X", "pw": "Motdepasse1"})
+        self.assertEqual(st, 409)
+
+    def test_setup_flow_on_empty_db(self):
+        import tempfile
+        d = tempfile.TemporaryDirectory()
+        old = server.DB_PATH
+        server.DB_PATH = Path(d.name) / "vide.sqlite3"
+        try:
+            server.init_db()
+            srv = server.make_server("127.0.0.1", 0)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            c = Client(srv.server_address[1])
+            self.assertTrue(c.call("GET", "/api/config")[1]["setup"])
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "x@y.fr", "nom": "X", "pw": "court"})[0], 400)
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "pasmail", "nom": "X", "pw": "Motdepasse1"})[0], 400)
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "Chef@Cse.fr", "nom": "Chef", "pw": "Motdepasse1"})[0], 200)
+            self.assertFalse(c.call("GET", "/api/config")[1]["setup"])
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "a@b.fr", "nom": "A", "pw": "Motdepasse1"})[0], 409)
+            self.assertEqual(c.login("chef@cse.fr", "Motdepasse1")[0], 200)
+            db = c.call("GET", "/api/bootstrap")[1]["db"]
+            self.assertEqual((len(db["users"]), len(db["partners"]), len(db["orders"])), (1, 0, 0))
+            srv.shutdown()
+        finally:
+            server.DB_PATH = old
+            d.cleanup()
 
     # --- authentification ---
     def test_static_and_headers(self):

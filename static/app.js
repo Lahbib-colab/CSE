@@ -8,7 +8,7 @@ const RSTATUS={pending:"En attente",approved:"Acceptée",paid:"Remboursée",refu
 const RPILL={pending:"pending",approved:"validated",paid:"ready",refused:"cancelled",cancelled:"cancelled"};
 const defSite=()=>({nom:"CSE · Espace salariés",email:"cse@entreprise.test",tel:"01 00 00 00 00",adresse:"Local du CSE, bâtiment A, rez-de-chaussée",permanence:"Mardi et jeudi, de 12h à 14h"});
 const defRules=()=>({sortie:{label:"Sortie",taux:50,plafond:40,annuel:150,actif:true},sport:{label:"Activité sportive",taux:50,plafond:100,annuel:200,actif:true}});
-let TESTS=[],CONFIG={demo:false};
+let CONFIG={setup:false};
 const eur=new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"});
 const money=n=>eur.format(Math.round(n*100)/100);
 const $=id=>document.getElementById(id);
@@ -155,7 +155,7 @@ function refresh(){
 function renderChrome(){
   const adm=isAdmin();
   $("site-name").textContent=db.site.nom||"CSE";
-  const mb=$("mode");mb.textContent=CONFIG.demo?"Démonstration":"";mb.hidden=!CONFIG.demo;mb.className="mode";mb.title="Version de démonstration : données d’exemple.";
+  const mb=$("mode");mb.hidden=true;
   $("avatar").textContent=initials(cur.nom);
   $("user-name").textContent=cur.nom;
   $("user-role").textContent=adm?"Administrateur":"Salarié · "+cur.mat;
@@ -759,10 +759,6 @@ $("chpw").addEventListener("click",()=>{
       return api("POST","/api/me/password",{current:v.current,new:v.nw}).then(()=>{toast("Mot de passe modifié");return "";}).catch(e=>e.message);
     }});
 });
-$("test-list").addEventListener("click",e=>{
-  const b=e.target.closest(".test-btn");if(!b)return;
-  const t=TESTS[+b.dataset.i];$("email").value=t.email;$("password").value=t.pw;$("login-error").hidden=true;$("login-btn").focus();
-});
 $("toggle-pw").addEventListener("click",function(){const p=$("password"),s=p.type==="password";p.type=s?"text":"password";this.textContent=s?"Masquer":"Afficher";});
 $("login-form").addEventListener("submit",async e=>{
   e.preventDefault();
@@ -775,12 +771,27 @@ $("login-form").addEventListener("submit",async e=>{
   startSession(r.user,true);
 });
 
+$("setup-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const err=$("setup-error"),nom=$("s-nom").value.trim(),email=$("s-email").value.trim(),pw=$("s-pw").value;
+  const fail=m=>{err.textContent=m;err.hidden=false;};
+  if(!nom||!email||!pw)return fail("Renseignez tous les champs.");
+  if(pw.length<8)return fail("Le mot de passe doit contenir au moins 8 caractères.");
+  if(pw!==$("s-pw2").value)return fail("Les deux mots de passe ne correspondent pas.");
+  const btn=$("setup-btn");btn.disabled=true;
+  try{
+    await api("POST","/api/setup",{nom,email,pw});
+    await api("POST","/api/login",{email,password:pw});
+    await reload();CONFIG.setup=false;$("setup-form").hidden=true;$("login-part").hidden=false;
+    startSession(cur,true);
+  }catch(x){fail(x.message);}
+  btn.disabled=false;
+});
+
 /* ================= Démarrage ================= */
 (async function(){
   try{CONFIG=await api("GET","/api/config");}catch(e){}
-  TESTS=CONFIG.tests||[];
-  $("tests-box").hidden=!(CONFIG.demo&&TESTS.length);
-  $("test-list").innerHTML=TESTS.map((t,i)=>`<button type="button" class="test-btn" data-i="${i}"><div><b>${esc(t.nom)}</b><span>${esc(t.note)}</span></div><code>${esc(t.pw)}</code></button>`).join("");
+  $("login-part").hidden=!!CONFIG.setup;$("setup-form").hidden=!CONFIG.setup;
   if(CONFIG.siteName){document.title=CONFIG.siteName;}
   try{await reload();startSession(cur,false);}catch(e){showLogin();}
 })();
