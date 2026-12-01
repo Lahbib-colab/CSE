@@ -13,7 +13,7 @@ def seed_demo(conn):
     ]:
         uid = new_id()
         users[email] = uid
-        conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)",
+        conn.execute("INSERT INTO users(id,email,nom,mat,role,plafond_c,actif,pw_hash,created) VALUES (?,?,?,?,?,?,?,?,?)",
                      (uid, email, nom, mat, role, cents(plafond), 1, hash_pw(pw), now_iso()))
     partners = [
         ("p_jdb", "Jeff de Bruges", "Gastronomie", "Chocolatier belge : ballotins, coffrets et truffes pour les fêtes de fin d’année.",

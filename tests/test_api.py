@@ -78,7 +78,7 @@ class ApiTests(unittest.TestCase):
     # --- installation ---
     def test_setup_only_when_empty(self):
         self.assertFalse(Client(self.port).call("GET", "/api/config")[1]["setup"])
-        st, r = Client(self.port).call("POST", "/api/setup", {"email": "x@y.fr", "nom": "X", "pw": "Motdepasse1"})
+        st, r = Client(self.port).call("POST", "/api/setup", {"email": "x@y.fr", "nom": "X", "mustChange": False, "pw": "Motdepasse1"})
         self.assertEqual(st, 409)
 
     def test_setup_flow_on_empty_db(self):
@@ -92,11 +92,11 @@ class ApiTests(unittest.TestCase):
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             c = Client(srv.server_address[1])
             self.assertTrue(c.call("GET", "/api/config")[1]["setup"])
-            self.assertEqual(c.call("POST", "/api/setup", {"email": "x@y.fr", "nom": "X", "pw": "court"})[0], 400)
-            self.assertEqual(c.call("POST", "/api/setup", {"email": "pasmail", "nom": "X", "pw": "Motdepasse1"})[0], 400)
-            self.assertEqual(c.call("POST", "/api/setup", {"email": "Chef@Cse.fr", "nom": "Chef", "pw": "Motdepasse1"})[0], 200)
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "x@y.fr", "nom": "X", "mustChange": False, "pw": "court"})[0], 400)
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "pasmail", "nom": "X", "mustChange": False, "pw": "Motdepasse1"})[0], 400)
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "Chef@Cse.fr", "nom": "Chef", "mustChange": False, "pw": "Motdepasse1"})[0], 200)
             self.assertFalse(c.call("GET", "/api/config")[1]["setup"])
-            self.assertEqual(c.call("POST", "/api/setup", {"email": "a@b.fr", "nom": "A", "pw": "Motdepasse1"})[0], 409)
+            self.assertEqual(c.call("POST", "/api/setup", {"email": "a@b.fr", "nom": "A", "mustChange": False, "pw": "Motdepasse1"})[0], 409)
             self.assertEqual(c.login("chef@cse.fr", "Motdepasse1")[0], 200)
             db = c.call("GET", "/api/bootstrap")[1]["db"]
             self.assertEqual((len(db["users"]), len(db["partners"]), len(db["orders"])), (1, 0, 0))
@@ -149,7 +149,7 @@ class ApiTests(unittest.TestCase):
 
     def test_password_change(self):
         a = self.admin()
-        st, r = a.call("POST", "/api/users", {"email": "pw@cse.test", "nom": "Test Pw", "mat": "EMP900", "role": "salarie", "plafond": 100, "pw": "Initial123"})
+        st, r = a.call("POST", "/api/users", {"email": "pw@cse.test", "nom": "Test Pw", "mat": "EMP900", "role": "salarie", "plafond": 100, "mustChange": False, "pw": "Initial123"})
         self.assertEqual(st, 200, r)
         c = Client(self.port)
         self.assertEqual(c.login("pw@cse.test", "Initial123")[0], 200)
@@ -192,7 +192,7 @@ class ApiTests(unittest.TestCase):
     # --- commandes ---
     def test_order_budget_and_stock(self):
         a = self.admin()
-        st, r = a.call("POST", "/api/users", {"email": "budget@cse.test", "nom": "Budget Test", "mat": "EMP901", "role": "salarie", "plafond": 20, "pw": "Budget1234"})
+        st, r = a.call("POST", "/api/users", {"email": "budget@cse.test", "nom": "Budget Test", "mat": "EMP901", "role": "salarie", "plafond": 20, "mustChange": False, "pw": "Budget1234"})
         self.assertEqual(st, 200, r)
         c = self.sal("budget@cse.test", "Budget1234")
         # 1 ballotin = 12 € de subvention ; 2 = 24 € > 20 €
@@ -213,7 +213,7 @@ class ApiTests(unittest.TestCase):
 
     def test_prices_come_from_server(self):
         a = self.admin()
-        a.call("POST", "/api/users", {"email": "prix@cse.test", "nom": "Prix Test", "mat": "EMP902", "role": "salarie", "plafond": 300, "pw": "Prix123456"})
+        a.call("POST", "/api/users", {"email": "prix@cse.test", "nom": "Prix Test", "mat": "EMP902", "role": "salarie", "plafond": 300, "mustChange": False, "pw": "Prix123456"})
         c = self.sal("prix@cse.test", "Prix123456")
         st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1, "pu": 0.01, "pup": 0.01}]})
         self.assertEqual(st, 200)
@@ -257,7 +257,7 @@ class ApiTests(unittest.TestCase):
     # --- remboursements ---
     def test_refund_cap_enforced(self):
         a = self.admin()
-        a.call("POST", "/api/users", {"email": "rmb@cse.test", "nom": "Rmb Test", "mat": "EMP903", "role": "salarie", "plafond": 300, "pw": "Rmb1234567"})
+        a.call("POST", "/api/users", {"email": "rmb@cse.test", "nom": "Rmb Test", "mat": "EMP903", "role": "salarie", "plafond": 300, "mustChange": False, "pw": "Rmb1234567"})
         c = self.sal("rmb@cse.test", "Rmb1234567")
         st, r = c.call("POST", "/api/refunds", {"type": "sport", "titre": "Natation", "date": "2026-01-10", "montant": 400, "justif": "F-1"})
         self.assertEqual(st, 200, r)
@@ -280,11 +280,88 @@ class ApiTests(unittest.TestCase):
     def test_refund_validation(self):
         c = self.sal()
         base = {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 20, "justif": "T-1"}
-        for k, v in [("date", "2999-01-01"), ("montant", 0), ("montant", -5), ("type", "autre"), ("justif", ""), ("date", "hier")]:
+        for k, v in [("date", "2999-01-01"), ("montant", 0), ("montant", -5), ("type", "autre"), ("date", "hier")]:
             b = dict(base)
             b[k] = v
             self.assertEqual(c.call("POST", "/api/refunds", b)[0], 400 if k != "type" else 400, k)
         self.assertEqual(c.call("PUT", "/api/refunds/abc", {"statut": "approved", "accorde": 1})[0], 403)
+
+    def test_must_change_flow_and_reset(self):
+        a = self.admin()
+        st, r = a.call("POST", "/api/users", {"email": "mc@cse.test", "nom": "Mc", "mat": "EMP950", "role": "salarie", "plafond": 50, "pw": "Provisoire1"})
+        self.assertEqual(st, 200, r)
+        uid = r["id"]
+        c = self.sal("mc@cse.test", "Provisoire1")
+        st, d = c.call("GET", "/api/bootstrap")
+        self.assertEqual(st, 200)
+        self.assertTrue(d["db"]["users"][0]["mustChange"])
+        self.assertEqual(c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})[0], 403)
+        self.assertEqual(c.call("POST", "/api/refunds", {})[0], 403)
+        self.assertEqual(c.call("POST", "/api/me/password", {"current": "Provisoire1", "new": "Definitif123"})[0], 200)
+        self.assertFalse(c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]["mustChange"])
+        self.assertEqual(c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})[0], 200)
+        # réinitialisation par l'administrateur
+        st, r = a.call("POST", "/api/users/" + uid + "/reset", {})
+        self.assertEqual(st, 200)
+        temp = r["temp"]
+        self.assertEqual(len(temp), 10)
+        self.assertEqual(c.call("GET", "/api/bootstrap")[0], 401)  # anciennes sessions fermées
+        self.assertEqual(Client(self.port).login("mc@cse.test", "Definitif123")[0], 401)
+        c2 = self.sal("mc@cse.test", temp)
+        self.assertTrue(c2.call("GET", "/api/bootstrap")[1]["db"]["users"][0]["mustChange"])
+        # un salarié ne peut pas réinitialiser, l'admin non plus son propre compte
+        self.assertEqual(self.sal().call("POST", "/api/users/" + uid + "/reset", {})[0], 403)
+        me = [u for u in a.call("GET", "/api/bootstrap")[1]["db"]["users"] if u["email"] == "admin@cse.test"][0]
+        self.assertEqual(a.call("POST", "/api/users/" + me["id"] + "/reset", {})[0], 409)
+
+    def test_attachments(self):
+        a = self.admin()
+        a.call("POST", "/api/users", {"email": "pj@cse.test", "nom": "Pj", "mat": "EMP951", "role": "salarie", "plafond": 50, "mustChange": False, "pw": "Piece12345"})
+        c = self.sal("pj@cse.test", "Piece12345")
+        st, r = c.call("POST", "/api/refunds", {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 20})
+        self.assertEqual(st, 200, r)
+        rid = r["id"]
+        pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"
+        st, r = self._up(c, rid, pdf, "ma%20facture.pdf")
+        self.assertEqual(st, 200, r)
+        fid = r["id"]
+        # contenu vérifié : un exécutable renommé en .pdf est refusé
+        self.assertEqual(self._up(c, rid, b"MZ\x90\x00evil", "x.pdf")[0], 400)
+        self.assertEqual(self._up(c, rid, b"<script>alert(1)</script>", "x.png")[0], 400)
+        self.assertEqual(self._up(c, rid, b"", "x.pdf")[0], 400)
+        # trop gros
+        st, _ = self._up(c, rid, b"%PDF-" + b"0" * (5 * 1024 * 1024), "gros.pdf")
+        self.assertEqual(st, 413)
+        # visible dans le bootstrap, lisible par le propriétaire et l'admin, pas par un autre salarié
+        f = c.call("GET", "/api/bootstrap")[1]["db"]["refunds"][0]["files"][0]
+        self.assertEqual((f["name"], f["mime"]), ("ma facture.pdf", "application/pdf"))
+        st, body, resp = c.call("GET", "/api/files/" + fid, raw=True)
+        self.assertEqual((st, body), (200, pdf))
+        self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(a.call("GET", "/api/files/" + fid, raw=True)[0], 200)
+        self.assertEqual(self.sal().call("GET", "/api/files/" + fid, raw=True)[0], 404)
+        self.assertEqual(Client(self.port).call("GET", "/api/files/" + fid, raw=True)[0], 401)
+        self.assertEqual(a.call("GET", "/api/bootstrap")[1]["db"]["refunds"][-1]["files"][0]["id"], fid)
+        # limite du nombre de pièces
+        for i in range(4):
+            self.assertEqual(self._up(c, rid, pdf, "p%d.pdf" % i)[0], 200)
+        self.assertEqual(self._up(c, rid, pdf, "de-trop.pdf")[0], 409)
+        # suppression par le propriétaire tant que la demande est en attente
+        self.assertEqual(self.sal().call("DELETE", "/api/files/" + fid)[0], 404)
+        self.assertEqual(c.call("DELETE", "/api/files/" + fid)[0], 200)
+        # traitée : plus de modification
+        a.call("PUT", "/api/refunds/" + rid, {"statut": "refused", "reponse": "non"})
+        self.assertEqual(self._up(c, rid, pdf, "tard.pdf")[0], 409)
+
+    def _up(self, cl, rid, data, name):
+        h = {"X-CSE": "1", "Content-Type": "application/octet-stream", "X-Filename": name, "Cookie": cl.cookie}
+        conn = http.client.HTTPConnection("127.0.0.1", cl.port, timeout=15)
+        try:
+            conn.request("POST", "/api/refunds/%s/files" % rid, body=data, headers=h)
+            r = conn.getresponse()
+            return r.status, json.loads(r.read())
+        finally:
+            conn.close()
 
     def test_refund_cancel_only_own_pending(self):
         a = self.admin()
@@ -316,7 +393,7 @@ class ApiTests(unittest.TestCase):
 
     def test_user_validation_and_unique_email(self):
         a = self.admin()
-        ok = {"email": "uniq@cse.test", "nom": "Uniq", "mat": "EMP904", "role": "salarie", "plafond": 50, "pw": "Uniq123456"}
+        ok = {"email": "uniq@cse.test", "nom": "Uniq", "mat": "EMP904", "role": "salarie", "plafond": 50, "mustChange": False, "pw": "Uniq123456"}
         self.assertEqual(a.call("POST", "/api/users", ok)[0], 200)
         self.assertEqual(a.call("POST", "/api/users", ok)[0], 409)
         for k, v in [("pw", "court"), ("email", "pasunemail"), ("mat", ""), ("plafond", -1), ("role", "root")]:
@@ -329,7 +406,7 @@ class ApiTests(unittest.TestCase):
         users = a.call("GET", "/api/bootstrap")[1]["db"]["users"]
         cam = [u for u in users if u["email"].startswith("camille")][0]
         self.assertEqual(a.call("DELETE", "/api/users/" + cam["id"])[0], 409)
-        a.call("POST", "/api/users", {"email": "off@cse.test", "nom": "Off", "mat": "EMP905", "role": "salarie", "plafond": 10, "pw": "Off1234567"})
+        a.call("POST", "/api/users", {"email": "off@cse.test", "nom": "Off", "mat": "EMP905", "role": "salarie", "plafond": 10, "mustChange": False, "pw": "Off1234567"})
         c = self.sal("off@cse.test", "Off1234567")
         uid = [u for u in a.call("GET", "/api/bootstrap")[1]["db"]["users"] if u["email"] == "off@cse.test"][0]["id"]
         self.assertEqual(a.call("PUT", "/api/users/" + uid, {"email": "off@cse.test", "nom": "Off", "mat": "EMP905", "role": "salarie", "plafond": 10, "actif": False})[0], 200)

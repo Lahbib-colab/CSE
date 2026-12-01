@@ -1,6 +1,7 @@
 // Test de bout en bout du front-end (Node 18+, sans navigateur) contre un serveur lancé :
 //   node tests/front_smoke.js http://127.0.0.1:8080
 const fs = require('fs'), vm = require('vm'), path = require('path');
+globalThis.File = globalThis.File || require('buffer').File;
 const BASE = process.argv[2] || 'http://127.0.0.1:8080';
 function makeClient(email, pw) {
   let jar = '';
@@ -8,7 +9,7 @@ function makeClient(email, pw) {
     get: (t, k) => k === 'dataset' ? {} : k === 'querySelector' ? () => null : k === 'classList' ? { add() {}, remove() {} } : (k === 'value' ? '' : stub()),
     set: () => true, apply: () => stub() });
   const ctx = {
-    console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, Intl, Date, Math, JSON, Promise, Array, Object, String, Number, Uint8Array, TextEncoder,
+    console, File, Blob, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, Intl, Date, Math, JSON, Promise, Array, Object, String, Number, Uint8Array, TextEncoder,
     requestAnimationFrame: f => f(),
     fetch: async (u, o = {}) => {
       const r = await fetch(BASE + u, Object.assign({}, o, { headers: Object.assign({}, o.headers, jar ? { Cookie: jar } : {}) }));
@@ -18,7 +19,7 @@ function makeClient(email, pw) {
     document: { getElementById: () => stub(), addEventListener() {}, hidden: false },
     window: { addEventListener() {}, scrollTo() {} }, location: { hash: '' }, navigator: {} };
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'static', 'app.js'), 'utf8') + '\n;globalThis.__x={A,CHG,ROUTES,api,reload,get db(){return db},get cur(){return cur},set cur(v){cur=v},authenticate,uploadFile,checkFiles,fileLinks,addToCart,cartLines,totals,usedBy,isAdmin,loadCart,toast:(m)=>m,get TESTS(){return TESTS}};', ctx);
   return ctx.__x;
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -56,6 +57,24 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   // refus d'une écriture admin par un salarié
   let denied = false; try { await c.api('POST', '/api/partners', { nom: 'X', cat: 'Services', desc: 'x' }); } catch (e) { denied = true; }
   ok(denied, 'écriture admin refusée au salarié');
+  // pièces jointes d'un remboursement
+  const rr = await c.api('POST', '/api/refunds', { type: 'sortie', titre: 'Cinéma', date: '2026-01-10', montant: 20, justif: '' });
+  const pdf = new File(['%PDF-1.4\n%%EOF'], 'facture.pdf', { type: 'application/pdf' });
+  ok(c.checkFiles([pdf], 0) === '', 'pièce jointe valide');
+  ok(c.checkFiles([new File(['x'], 'virus.exe')], 0) !== '', 'format .exe refusé côté interface');
+  await c.uploadFile(rr.id, pdf); await c.reload();
+  const rf = c.db.refunds.find(x => x.id === rr.id);
+  ok(rf.files.length === 1 && rf.files[0].name === 'facture.pdf', 'pièce jointe enregistrée');
+  ok(c.fileLinks(rf, true).includes('/api/files/' + rf.files[0].id), 'lien de la pièce affiché');
+  let bad = false; try { await c.uploadFile(rr.id, new File(['MZ-pas-un-pdf'], 'faux.pdf')); } catch (e) { bad = true; } ok(bad, 'faux PDF refusé par le serveur');
+  await a.reload(); ok(a.db.refunds.find(x => x.id === rr.id).files.length === 1, "l'admin voit la pièce jointe");
+  // réinitialisation du mot de passe
+  const emp = a.db.users.find(u => u.email.startsWith('mehdi'));
+  const rs = await a.api('POST', '/api/users/' + emp.id + '/reset', {});
+  const m = makeClient(); await sleep(300);
+  r = await m.authenticate('mehdi.benali@cse.test', rs.temp); ok(r.user && r.user.mustChange, 'connexion avec mot de passe provisoire : changement exigé');
+  let blocked = false; try { await m.api('POST', '/api/orders', { lines: [{ itemId: 'i_ugc1', qte: 1 }] }); } catch (e) { blocked = true; } ok(blocked, 'actions bloquées tant que le mot de passe n’est pas changé');
+  await m.api('POST', '/api/me/password', { current: rs.temp, new: 'Nouveau-mdp-123' }); await m.reload(); ok(!m.cur.mustChange, 'mot de passe changé');
   // déconnexion
   await c.api('POST', '/api/logout', {}); let gone = false; try { await c.reload(); } catch (e) { gone = true; } ok(gone, 'session fermée après déconnexion');
   console.log(log.join('\n'));

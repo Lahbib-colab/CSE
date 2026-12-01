@@ -35,6 +35,9 @@ SECURE_COOKIES = os.environ.get("CSE_SECURE_COOKIES") == "1"
 SESSION_HOURS = int(os.environ.get("CSE_SESSION_HOURS", "12"))
 PBKDF2_ITERS = 240_000
 MAX_BODY = 1_000_000
+MAX_FILE = 5 * 1024 * 1024
+MAX_FILES_PER_REFUND = 5
+TEMP_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 CATS = ["Billetterie", "Gastronomie", "Loisirs", "Voyages", "Sport et bien-être", "Culture", "Services"]
 ORDER_STATUS = {"pending": "En attente", "validated": "Validée", "ready": "Prête à retirer", "delivered": "Remise", "cancelled": "Annulée"}
@@ -55,7 +58,7 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, nom TEXT NOT NULL, mat TEXT,
   role TEXT NOT NULL CHECK (role IN ('admin','salarie')),
   plafond_c INTEGER NOT NULL DEFAULT 0, actif INTEGER NOT NULL DEFAULT 1,
-  pw_hash TEXT NOT NULL, created TEXT NOT NULL);
+  pw_hash TEXT NOT NULL, created TEXT NOT NULL, must_change INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created TEXT NOT NULL, expires TEXT NOT NULL);
@@ -87,6 +90,11 @@ CREATE TABLE IF NOT EXISTS refunds (
   justif TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', statut TEXT NOT NULL,
   accorde_c INTEGER NOT NULL DEFAULT 0, reponse TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, processed TEXT);
 CREATE INDEX IF NOT EXISTS idx_refunds_user ON refunds(user_id);
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY, refund_id TEXT NOT NULL REFERENCES refunds(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+  data BLOB NOT NULL, created TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_att_refund ON attachments(refund_id);
 CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, titre TEXT NOT NULL, date TEXT NOT NULL, texte TEXT NOT NULL, seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, titre TEXT NOT NULL, date TEXT NOT NULL, lieu TEXT NOT NULL, texte TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS docs (id TEXT PRIMARY KEY, titre TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', seq INTEGER NOT NULL);
@@ -241,6 +249,9 @@ def init_db():
     conn = connect()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+    if "must_change" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
     with tx(conn):
         if conn.execute("SELECT COUNT(*) FROM refund_rules").fetchone()[0] == 0:
             rules = [("sortie", "Sortie", 50, 4000, 15000, 1), ("sport", "Activité sportive", 50, 10000, 20000, 1)]
@@ -250,7 +261,7 @@ def init_db():
         email = os.environ.get("CSE_ADMIN_EMAIL", "").strip().lower()
         pw = os.environ.get("CSE_ADMIN_PASSWORD", "")
         if email and len(pw) >= 8 and conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-            conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)",
+            conn.execute("INSERT INTO users(id,email,nom,mat,role,plafond_c,actif,pw_hash,created) VALUES (?,?,?,?,?,?,?,?,?)",
                          (new_id(), email, "Administrateur CSE", None, "admin", 0, 1, hash_pw(pw), now_iso()))
             print("\n  Compte administrateur créé : %s" % email)
     conn.close()
@@ -261,7 +272,8 @@ def init_db():
 # ----------------------------------------------------------------------------
 def user_out(r, last=None):
     return {"id": r["id"], "email": r["email"], "nom": r["nom"], "mat": r["mat"], "role": r["role"],
-            "plafond": euros(r["plafond_c"]), "actif": bool(r["actif"]), "lastLogin": last}
+            "plafond": euros(r["plafond_c"]), "actif": bool(r["actif"]), "lastLogin": last,
+            "mustChange": bool(r["must_change"])}
 
 
 def partner_out(r):
@@ -274,10 +286,24 @@ def item_out(r):
             "pu": euros(r["pu_c"]), "stock": r["stock"], "actif": bool(r["actif"])}
 
 
-def refund_out(r):
-    return {"id": r["id"], "ref": r["ref"], "userId": r["user_id"], "type": r["type"], "titre": r["titre"],
+def refund_out(r, files=None):
+    return {"files": files or [], "id": r["id"], "ref": r["ref"], "userId": r["user_id"], "type": r["type"], "titre": r["titre"],
             "date": r["date"], "montant": euros(r["montant_c"]), "justif": r["justif"], "note": r["note"],
             "statut": r["statut"], "accorde": euros(r["accorde_c"]), "reponse": r["reponse"], "created": r["created"]}
+
+
+def files_map(conn, refund_ids):
+    out = {}
+    if refund_ids:
+        q = "SELECT id, refund_id, name, mime, size FROM attachments WHERE refund_id IN (%s) ORDER BY created, id" % ",".join("?" * len(refund_ids))
+        for f in conn.execute(q, refund_ids):
+            out.setdefault(f["refund_id"], []).append({"id": f["id"], "name": f["name"], "mime": f["mime"], "size": f["size"]})
+    return out
+
+
+def refunds_out(conn, rows):
+    fm = files_map(conn, [r["id"] for r in rows])
+    return [refund_out(r, fm.get(r["id"])) for r in rows]
 
 
 def orders_out(conn, rows):
@@ -316,7 +342,7 @@ def bootstrap(ctx):
         d["partners"] = [partner_out(r) for r in conn.execute("SELECT * FROM partners ORDER BY seq")]
         d["items"] = [item_out(r) for r in conn.execute("SELECT * FROM items ORDER BY seq")]
         d["orders"] = orders_out(conn, conn.execute("SELECT * FROM orders ORDER BY ref").fetchall())
-        d["refunds"] = [refund_out(r) for r in conn.execute("SELECT * FROM refunds ORDER BY created")]
+        d["refunds"] = refunds_out(conn, conn.execute("SELECT * FROM refunds ORDER BY created").fetchall())
         d["logins"] = [{"id": r["id"], "at": r["at"], "email": r["email"], "ok": bool(r["ok"])}
                        for r in conn.execute("SELECT * FROM login_log ORDER BY id DESC LIMIT 20")]
     else:
@@ -325,7 +351,7 @@ def bootstrap(ctx):
         d["items"] = [item_out(r) for r in conn.execute(
             "SELECT i.* FROM items i JOIN partners p ON p.id=i.partner_id WHERE i.actif=1 AND p.actif=1 ORDER BY i.seq")]
         d["orders"] = orders_out(conn, conn.execute("SELECT * FROM orders WHERE user_id=? ORDER BY ref", (u["id"],)).fetchall())
-        d["refunds"] = [refund_out(r) for r in conn.execute("SELECT * FROM refunds WHERE user_id=? ORDER BY created", (u["id"],))]
+        d["refunds"] = refunds_out(conn, conn.execute("SELECT * FROM refunds WHERE user_id=? ORDER BY created", (u["id"],)).fetchall())
         d["logins"] = []
     d["news"] = [{"id": r["id"], "titre": r["titre"], "date": r["date"], "texte": r["texte"]} for r in conn.execute("SELECT * FROM news ORDER BY seq")]
     d["events"] = [{"id": r["id"], "titre": r["titre"], "date": r["date"], "lieu": r["lieu"], "texte": r["texte"]} for r in conn.execute("SELECT * FROM events ORDER BY seq")]
@@ -388,7 +414,7 @@ def change_password(ctx):
     if new == cur:
         raise ApiError(400, "Choisissez un mot de passe différent de l’ancien.")
     with tx(ctx.conn):
-        ctx.conn.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(new), ctx.user["id"]))
+        ctx.conn.execute("UPDATE users SET pw_hash=?, must_change=0 WHERE id=?", (hash_pw(new), ctx.user["id"]))
         ctx.conn.execute("DELETE FROM sessions WHERE user_id=? AND token_hash!=?", (ctx.user["id"], sha(ctx.token)))
     return {"ok": True}
 
@@ -661,8 +687,8 @@ def create_user(ctx):
     with tx(ctx.conn) as conn:
         if conn.execute("SELECT 1 FROM users WHERE email=?", (email,)).fetchone():
             raise ApiError(409, "Cette adresse e-mail est déjà utilisée.")
-        conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)",
-                     (uid, email, nom, mat, role, plafond, 1 if v_bool(b, "actif", True) else 0, hash_pw(pw), now_iso()))
+        conn.execute("INSERT INTO users(id,email,nom,mat,role,plafond_c,actif,pw_hash,created,must_change) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (uid, email, nom, mat, role, plafond, 1 if v_bool(b, "actif", True) else 0, hash_pw(pw), now_iso(), 1 if v_bool(b, "mustChange", True) else 0))
     return {"id": uid}
 
 
@@ -695,11 +721,26 @@ def update_user(ctx, uid):
         conn.execute("UPDATE users SET email=?, nom=?, mat=?, role=?, plafond_c=?, actif=? WHERE id=?",
                      (email, nom, mat, role, plafond, actif, uid))
         if pw:
-            conn.execute("UPDATE users SET pw_hash=? WHERE id=?", (hash_pw(pw), uid))
+            conn.execute("UPDATE users SET pw_hash=?, must_change=? WHERE id=?", (hash_pw(pw), 1 if v_bool(b, "mustChange", True) and uid != ctx.user["id"] else 0, uid))
             conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
         if not actif:
             conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
     return {"ok": True}
+
+
+def reset_password(ctx, uid):
+    """Génère un mot de passe provisoire (affiché une seule fois à l'administrateur)."""
+    temp = "".join(secrets.choice(TEMP_ALPHABET) for _ in range(10))
+    with tx(ctx.conn) as conn:
+        u = conn.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not u:
+            raise ApiError(404, "Compte introuvable.")
+        if uid == ctx.user["id"]:
+            raise ApiError(409, "Pour votre propre compte, utilisez « Mot de passe » en haut de page.")
+        conn.execute("UPDATE users SET pw_hash=?, must_change=1 WHERE id=?", (hash_pw(temp), uid))
+        conn.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        conn.execute("DELETE FROM login_log WHERE email=? AND ok=0", (u["email"],))
+    return {"email": u["email"], "nom": u["nom"], "temp": temp}
 
 
 def delete_user(ctx, uid):
@@ -801,7 +842,7 @@ def create_refund(ctx):
     titre = v_str(b, "titre", "Intitulé", 120, True)
     d = v_date(b, "date", "Date de l’activité")
     montant = cents(v_num(b, "montant", "Montant payé", 0.01, 100000))
-    justif = v_str(b, "justif", "Référence du justificatif", 80, True)
+    justif = v_str(b, "justif", "Référence du justificatif", 80)
     note = v_str(b, "note", "Précisions", 500)
     if d > date.today().isoformat():
         raise ApiError(400, "La date de l’activité ne peut pas être dans le futur.")
@@ -817,6 +858,64 @@ def create_refund(ctx):
         cap = refund_cap_c(conn, u["id"], rtype, montant, date.today().year, rid)
         est = min(int(montant * rule["taux"] / 100), cap)
     return {"id": rid, "ref": ref, "estimation": euros(est)}
+
+
+def detect_mime(data):
+    if data[:5] == b"%PDF-":
+        return "application/pdf"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    return None
+
+
+def clean_name(raw):
+    from urllib.parse import unquote
+    n = unquote(raw or "justificatif")
+    n = "".join(ch for ch in n if ch.isprintable() and ch not in '/\\:*?"<>|')
+    return (n.strip() or "justificatif")[-100:]
+
+
+def upload_file(ctx, rid):
+    data = ctx.raw
+    if not data:
+        raise ApiError(400, "Fichier vide.")
+    mime = detect_mime(data)
+    if not mime:
+        raise ApiError(400, "Format non accepté : envoyez un PDF, une photo JPEG ou une image PNG.")
+    name = clean_name(ctx.filename)
+    fid = new_id()
+    with tx(ctx.conn) as conn:
+        r = conn.execute("SELECT * FROM refunds WHERE id=?", (rid,)).fetchone()
+        if not r or r["user_id"] != ctx.user["id"]:
+            raise ApiError(404, "Demande introuvable.")
+        if r["statut"] != "pending":
+            raise ApiError(409, "On ne peut plus ajouter de pièce à une demande déjà traitée.")
+        if conn.execute("SELECT COUNT(*) FROM attachments WHERE refund_id=?", (rid,)).fetchone()[0] >= MAX_FILES_PER_REFUND:
+            raise ApiError(409, "Maximum %d pièces jointes par demande." % MAX_FILES_PER_REFUND)
+        conn.execute("INSERT INTO attachments(id,refund_id,user_id,name,mime,size,data,created) VALUES (?,?,?,?,?,?,?,?)",
+                     (fid, rid, ctx.user["id"], name, mime, len(data), data, now_iso()))
+    return {"id": fid, "name": name}
+
+
+def get_file(ctx, fid):
+    f = ctx.conn.execute("SELECT * FROM attachments WHERE id=?", (fid,)).fetchone()
+    if not f or (ctx.user["role"] != "admin" and f["user_id"] != ctx.user["id"]):
+        raise ApiError(404, "Fichier introuvable.")
+    from urllib.parse import quote
+    return Raw(bytes(f["data"]), f["mime"], {"Content-Disposition": "inline; filename*=UTF-8''" + quote(f["name"])})
+
+
+def delete_file(ctx, fid):
+    with tx(ctx.conn) as conn:
+        f = conn.execute("SELECT a.*, r.statut FROM attachments a JOIN refunds r ON r.id=a.refund_id WHERE a.id=?", (fid,)).fetchone()
+        if not f or f["user_id"] != ctx.user["id"]:
+            raise ApiError(404, "Fichier introuvable.")
+        if f["statut"] != "pending":
+            raise ApiError(409, "La demande est déjà traitée.")
+        conn.execute("DELETE FROM attachments WHERE id=?", (fid,))
+    return {"ok": True}
 
 
 def cancel_refund(ctx, rid):
@@ -885,7 +984,8 @@ class Raw:
 
 def public_config(ctx):
     empty = ctx.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
-    return {"setup": empty, "siteName": site_out(ctx.conn)["nom"]}
+    site = site_out(ctx.conn)
+    return {"setup": empty, "siteName": site["nom"], "contactEmail": site["email"], "contactTel": site["tel"]}
 
 
 def setup_admin(ctx):
@@ -899,7 +999,7 @@ def setup_admin(ctx):
     with tx(ctx.conn) as conn:
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0:
             raise ApiError(409, "L’installation est déjà terminée.")
-        conn.execute("INSERT INTO users VALUES (?,?,?,?,?,?,?,?,?)", (new_id(), email, nom, None, "admin", 0, 1, hash_pw(pw), now_iso()))
+        conn.execute("INSERT INTO users(id,email,nom,mat,role,plafond_c,actif,pw_hash,created) VALUES (?,?,?,?,?,?,?,?,?)", (new_id(), email, nom, None, "admin", 0, 1, hash_pw(pw), now_iso()))
     return {"ok": True}
 
 
@@ -923,6 +1023,10 @@ route("POST", r"/api/orders", create_order, "user")
 route("PATCH", r"/api/orders/([0-9a-f]+)", set_order_status, "user")
 route("POST", r"/api/refunds", create_refund, "user")
 route("POST", r"/api/refunds/([0-9a-f]+)/cancel", cancel_refund, "user")
+route("POST", r"/api/refunds/([0-9a-f]+)/files", upload_file, "user")
+route("GET", r"/api/files/([0-9a-f]+)", get_file, "user")
+route("DELETE", r"/api/files/([0-9a-f]+)", delete_file, "user")
+route("POST", r"/api/users/([0-9a-f]+)/reset", reset_password, "admin")
 route("PUT", r"/api/refunds/([0-9a-f]+)", process_refund, "admin")
 route("PUT", r"/api/rules/([a-z]+)", update_rule, "admin")
 route("POST", r"/api/partners", create_partner, "admin")
@@ -1014,6 +1118,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 raise ApiError(405, "Méthode non autorisée.")
         except ApiError as e:
+            if self.command != "GET":
+                self.close_connection = True  # corps éventuellement non lu
             self.send_json(e.status, {"error": e.message})
         except Exception:
             traceback.print_exc()
@@ -1029,6 +1135,7 @@ class Handler(BaseHTTPRequestHandler):
     def read_body(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n > MAX_BODY:
+            self.close_connection = True
             raise ApiError(413, "Requête trop volumineuse.")
         if n == 0:
             return {}
@@ -1040,6 +1147,19 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             raise ApiError(400, "Requête invalide.")
         return data
+
+    def read_raw(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_FILE:
+            left = min(n, 4 * MAX_FILE)  # on vide le corps pour que le navigateur reçoive bien la réponse
+            while left > 0:
+                chunk = self.rfile.read(min(65536, left))
+                if not chunk:
+                    break
+                left -= len(chunk)
+            self.close_connection = True
+            raise ApiError(413, "Fichier trop volumineux (5 Mo maximum).")
+        return self.rfile.read(n) if n else b""
 
     def cookie_token(self):
         for part in (self.headers.get("Cookie") or "").split(";"):
@@ -1067,13 +1187,19 @@ class Handler(BaseHTTPRequestHandler):
         ctx.clear_cookie = False
         ctx.user = None
         ctx.body = {}
+        ctx.raw = b""
+        ctx.filename = None
         if self.command != "GET":
             if self.headers.get("X-CSE") != "1":
                 raise ApiError(403, "Requête refusée.")
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 raise ApiError(403, "Origine refusée.")
-            ctx.body = self.read_body()
+            if fn is upload_file:
+                ctx.raw = self.read_raw()
+                ctx.filename = self.headers.get("X-Filename")
+            else:
+                ctx.body = self.read_body()
         conn = connect()
         ctx.conn = conn
         try:
@@ -1081,6 +1207,8 @@ class Handler(BaseHTTPRequestHandler):
                 ctx.user = self.authenticate(conn, ctx.token)
                 if not ctx.user:
                     raise ApiError(401, "Session expirée. Reconnectez-vous.")
+                if ctx.user["must_change"] and fn not in (bootstrap, logout, change_password):
+                    raise ApiError(403, "Vous devez d’abord choisir un nouveau mot de passe.")
                 if auth == "admin" and ctx.user["role"] != "admin":
                     raise ApiError(403, "Action réservée aux administrateurs.")
             result = fn(ctx, *m.groups())
@@ -1094,7 +1222,8 @@ class Handler(BaseHTTPRequestHandler):
             extra["Set-Cookie"] = "cse_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0%s" % ("; Secure" if SECURE_COOKIES else "")
         if isinstance(result, Raw):
             extra.update(result.headers)
-            return self.send_bytes(200, result.body.encode("utf-8"), result.ctype, extra)
+            body = result.body if isinstance(result.body, bytes) else result.body.encode("utf-8")
+            return self.send_bytes(200, body, result.ctype, extra)
         self.send_json(200, result, extra)
 
     @staticmethod

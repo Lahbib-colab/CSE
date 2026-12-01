@@ -57,6 +57,25 @@ async function save(method,url,body,okMsg){
   return "";
 }
 async function act(method,url,body,okMsg){const err=await save(method,url,body,okMsg);if(err)toast(err);return !err;}
+const MAXF=5*1024*1024;
+function checkFiles(files,already){
+  if(files.length+already>5)return "Maximum 5 pièces jointes par demande.";
+  for(const f of files){
+    if(f.size>MAXF)return "« "+f.name+" » dépasse 5 Mo.";
+    if(f.size===0)return "« "+f.name+" » est vide.";
+    if(!/\.(pdf|jpe?g|png)$/i.test(f.name))return "« "+f.name+" » : formats acceptés PDF, JPEG et PNG.";
+  }
+  return "";
+}
+async function uploadFile(rid,f){
+  let r;
+  try{r=await fetch("/api/refunds/"+rid+"/files",{method:"POST",credentials:"same-origin",headers:{"X-CSE":"1","Content-Type":"application/octet-stream","X-Filename":encodeURIComponent(f.name)},body:f});}
+  catch(e){throw new Error("Connexion au serveur impossible.");}
+  let d=null;try{d=await r.json();}catch(e){}
+  if(!r.ok)throw new Error((d&&d.error)||"Envoi impossible ("+r.status+")");
+  return d;
+}
+const fileLinks=(r,own)=>(r.files||[]).map(f=>`<span>${"<a href=\"/api/files/"+f.id+"\" target=\"_blank\" rel=\"noopener\">"+esc(f.name)+"</a>"}${own&&r.statut==="pending"?` <button class="link-btn danger" data-act="f-del" data-id="${f.id}" aria-label="Retirer ${esc(f.name)}">×</button>`:""}</span>`).join("<br>");
 function sessionLost(){if(!cur)return;cur=null;closeModal();showLogin();toast("Votre session a expiré. Reconnectez-vous.");}
 function startPolling(){
   clearInterval(pollT);
@@ -107,8 +126,9 @@ function startSession(u,scroll){
   cur=u;loadCart();
   $("login").hidden=true;$("app").hidden=false;
   route(scroll!==false);startPolling();
+  if(cur.mustChange)forcePassword();
 }
-async function logout(){try{await api("POST","/api/logout",{});}catch(e){}cur=null;db=null;closeModal();showLogin();}
+async function logout(){forced=false;try{await api("POST","/api/logout",{});}catch(e){}cur=null;db=null;closeModal();showLogin();}
 
 /* ================= Routage ================= */
 const ui={pcat:"",pq:"",scat:"",sp:"",sq:"",qty:{},oq:"",ost:"",ap:"",rst:""};
@@ -365,7 +385,7 @@ function vAdminSalaries(){
   <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Rôle</th><th class="r">Budget utilisé</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
   ${db.users.map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.actif?"":' <span class="pill bad">Désactivé</span>'}</td><td>${esc(u.email)}</td><td>${esc(u.mat||"—")}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
   <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))+" / "+money(u.plafond)}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
-  <td class="actions"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button><button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button></td></tr>`).join("")}
+  <td class="actions"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button>${u.id!==cur.id?`<button class="link-btn" data-act="u-reset" data-id="${u.id}">Réinitialiser le mot de passe</button>`:""}<button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button></td></tr>`).join("")}
   </tbody></table></div><p class="mute" style="margin-top:10px;font-size:13px">Les mots de passe sont stockés sous forme d’empreinte PBKDF2 salée, jamais en clair.</p>`;
 }
 const CONTENT={
@@ -400,6 +420,7 @@ function fieldHtml(f,v){
   if(f.type==="checkbox")return `<div class="field check"><label><input type="checkbox" id="${id}"${v?" checked":""}> ${esc(f.label)}</label></div>`;
   let ctl;
   if(f.type==="textarea")ctl=`<textarea id="${id}" rows="3">${esc(v)}</textarea>`;
+  else if(f.type==="file")ctl=`<input id="${id}" type="file" multiple accept="application/pdf,image/jpeg,image/png">`;
   else if(f.type==="select")ctl=`<select id="${id}">${f.options.map(o=>`<option value="${esc(o.v)}"${o.v===v?" selected":""}>${esc(o.l)}</option>`).join("")}</select>`;
   else{const t=f.type==="password"?"password":f.type==="date"?"date":"text";ctl=`<input id="${id}" type="${t}"${f.type==="number"?' inputmode="decimal"':""}${f.ph?` placeholder="${esc(f.ph)}"`:""} value="${esc(v)}" autocomplete="off">`;}
   return `<div class="field"><label for="${id}">${esc(f.label)}${f.req?" *":""}</label>${ctl}${f.hint?`<small class="hint">${esc(f.hint)}</small>`:""}</div>`;
@@ -413,6 +434,7 @@ function openForm(o){
     for(const f of o.fields){
       const el=$("mf_"+f.k);let v;
       if(f.type==="checkbox")v=el.checked;
+      else if(f.type==="file")v=Array.from(el.files||[]);
       else if(f.type==="number"){v=el.value.trim()===""?NaN:parseFloat(el.value.replace(",","."));if(Number.isNaN(v)&&f.req){err=`Renseignez « ${f.label} » avec un nombre.`;break;}if(v<0){err=`« ${f.label} » ne peut pas être négatif.`;break;}}
       else{v=el.value.trim();if(f.req&&!v){err=`Renseignez « ${f.label} ».`;break;}}
       out[f.k]=v;
@@ -450,19 +472,20 @@ function itemForm(it,pid){
     }});
 }
 function userForm(u){
-  openForm({title:u?"Modifier le salarié":"Ajouter un salarié",values:u?{nom:u.nom,email:u.email,mat:u.mat||"",role:u.role,plafond:u.plafond,actif:u.actif}:{role:"salarie",plafond:300,actif:true},fields:[
+  openForm({title:u?"Modifier le salarié":"Ajouter un salarié",values:u?{nom:u.nom,email:u.email,mat:u.mat||"",role:u.role,plafond:u.plafond,actif:u.actif,mustChange:true}:{role:"salarie",plafond:300,actif:true,mustChange:true},fields:[
     {k:"nom",label:"Nom et prénom",req:1},
     {k:"email",label:"Adresse e-mail",req:1,ph:"prenom.nom@entreprise.fr"},
     {k:"mat",label:"Matricule",ph:"EMP003"},
     {k:"role",label:"Rôle",type:"select",options:[{v:"salarie",l:"Salarié"},{v:"admin",l:"Administrateur"}]},
     {k:"plafond",label:"Budget de subvention annuel (€)",type:"number",req:1},
     {k:"pw",label:u?"Nouveau mot de passe":"Mot de passe",type:"password",req:!u,hint:u?"Laissez vide pour le conserver.":"8 caractères minimum."},
+    {k:"mustChange",label:"Demander un nouveau mot de passe à la prochaine connexion",type:"checkbox"},
     {k:"actif",label:"Compte actif",type:"checkbox"}],
     onSave(v){
       if(v.role==="salarie"&&!v.mat)return "Renseignez le matricule d’un salarié.";
       if(v.pw&&v.pw.length<8)return "Le mot de passe doit contenir au moins 8 caractères.";
       const data={nom:v.nom,email:v.email,mat:v.mat||"",role:v.role,plafond:v.plafond||0,actif:v.actif};
-      if(v.pw)data.pw=v.pw;
+      if(v.pw){data.pw=v.pw;data.mustChange=v.mustChange;}
       return save(u?"PUT":"POST",u?"/api/users/"+u.id:"/api/users",data,u?"Salarié modifié":"Salarié ajouté");
     }});
 }
@@ -507,10 +530,10 @@ function vRemboursements(){
   return `<div class="page-head"><div><h2>Mes <span>remboursements</span></h2><p>Sorties et activités sportives : demandez le remboursement d’une partie de la dépense.</p></div><button class="btn red" data-act="r-new">Nouvelle demande</button></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:26px">${cards}</div>
   <div class="table-wrap"><table style="min-width:760px"><thead><tr><th>Référence</th><th>Dépense</th><th class="r">Montant payé</th><th class="r">Remboursement</th><th>Statut</th><th></th></tr></thead><tbody>
-  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span></td>
+  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.justif||(r.files||[]).length?`<div style="margin-top:4px;font-size:13px">${r.justif?`<span class="mute">Justificatif : ${esc(r.justif)}</span><br>`:""}${fileLinks(r,true)}</div>`:""}</td>
     <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td>
     <td>${rpill(r.statut)}${r.reponse?`<br><span class="mute" style="font-size:12px">${esc(r.reponse)}</span>`:""}</td>
-    <td class="actions">${r.statut==="pending"?`<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Vous n’avez pas encore fait de demande.</td></tr>'}
+    <td class="actions">${r.statut==="pending"?`${(r.files||[]).length<5?`<button class="link-btn" data-act="r-attach" data-id="${r.id}">Ajouter une pièce</button>`:""}<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Vous n’avez pas encore fait de demande.</td></tr>'}
   </tbody></table></div>`;
 }
 function vAdminRemboursements(){
@@ -528,7 +551,7 @@ function vAdminRemboursements(){
   <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Dépense</th><th class="r">Payé</th><th class="r">Remboursement</th><th>Justificatif</th><th>Statut</th><th></th></tr></thead><tbody>
   ${list.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="emp"><b>${esc(userName(r.userId))}</b><span>${esc((byId(db.users,r.userId)||{}).mat||"")}</span></td>
     <td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.note?`<br><span class="mute" style="font-size:12px">${esc(r.note)}</span>`:""}</td>
-    <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td><td>${esc(r.justif)}</td><td>${rpill(r.statut)}</td>
+    <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td><td>${r.justif?esc(r.justif)+"<br>":""}${fileLinks(r,false)||(r.justif?"":'<span class="mute">Aucun</span>')}</td><td>${rpill(r.statut)}</td>
     <td class="actions"><button class="btn small" data-act="r-process" data-id="${r.id}">Traiter</button></td></tr>`).join("")||'<tr><td colspan="8" class="empty">Aucune demande.</td></tr>'}
   </tbody></table></div></div>`;
 }
@@ -540,12 +563,25 @@ function refundForm(){
     {k:"titre",label:"Intitulé",req:1,ph:"Ex. Séance de cinéma, cotisation club de natation"},
     {k:"date",label:"Date de l’activité",type:"date",req:1},
     {k:"montant",label:"Montant payé (€)",type:"number",req:1,ph:"60.00"},
-    {k:"justif",label:"Référence du justificatif",req:1,ph:"N° de facture ou de reçu",hint:"Remettez l’original ou une copie au CSE."},
+    {k:"justif",label:"Référence du justificatif",ph:"N° de facture ou de reçu",hint:"Facultatif si vous joignez le justificatif ci-dessous."},
+    {k:"files",label:"Pièces jointes (facture, reçu)",type:"file",hint:"PDF, JPEG ou PNG, 5 Mo maximum chacune, 5 fichiers au plus."},
     {k:"note",label:"Précisions",type:"textarea"}],
     onSave(v){
       if(v.date>todayStr())return "La date de l’activité ne peut pas être dans le futur.";
       if(!(v.montant>0))return "Le montant payé doit être supérieur à 0.";
-      return api("POST","/api/refunds",v).then(async r=>{await reload();renderChrome();render();toast("Demande "+r.ref+" envoyée. Remboursement estimé : "+money(r.estimation));return "";}).catch(e=>e.message);
+      const files=v.files||[];
+      if(!v.justif&&!files.length)return "Indiquez la référence du justificatif ou joignez-le (PDF ou photo).";
+      const fe=checkFiles(files,0);if(fe)return fe;
+      return (async()=>{
+        let r;
+        try{r=await api("POST","/api/refunds",{type:v.type,titre:v.titre,date:v.date,montant:v.montant,justif:v.justif,note:v.note});}catch(e){return e.message;}
+        const failed=[];
+        for(const f of files){try{await uploadFile(r.id,f);}catch(e){failed.push(f.name+" : "+e.message);}}
+        try{await reload();}catch(e){}
+        renderChrome();render();
+        toast("Demande "+r.ref+" envoyée. Remboursement estimé : "+money(r.estimation)+(failed.length?". Pièce(s) non envoyée(s) : "+failed.join(" ; ")+". Ajoutez-les depuis la liste.":""));
+        return "";
+      })();
     }});
 }
 function ruleForm(t){
@@ -682,6 +718,24 @@ function importModal(){
 
 /* ================= Actions ================= */
 function addToCart(id,n){const c=cart.find(x=>x.itemId===id);if(c)c.qte+=n;else cart.push({itemId:id,qte:n});saveCart();}
+let attachRid=null,forced=false;
+function showTemp(r){
+  openModal(`<h3 id="modal-title">Mot de passe provisoire</h3><p style="margin-bottom:12px">Communiquez ce mot de passe à <b>${esc(r.nom)}</b> (${esc(r.email)}). Il devra en choisir un nouveau à sa prochaine connexion.</p><p style="font-size:26px;letter-spacing:.06em;margin:14px 0"><code>${esc(r.temp)}</code></p><p class="mute" style="font-size:13px;margin-bottom:16px">Il ne sera plus affiché après la fermeture de cette fenêtre.</p><div class="row-actions"><button class="btn red" data-copy="${esc(r.temp)}">Copier</button><button class="btn ghost" data-close>Fermer</button></div>`);
+}
+function forcePassword(){
+  forced=true;
+  openForm({title:"Choisissez votre mot de passe",values:{},fields:[
+    {k:"current",label:"Mot de passe provisoire actuel",type:"password",req:1},
+    {k:"nw",label:"Nouveau mot de passe",type:"password",req:1,hint:"8 caractères minimum."},
+    {k:"nw2",label:"Confirmer le nouveau mot de passe",type:"password",req:1}],
+    onSave(v){
+      if(v.nw!==v.nw2)return "Les deux mots de passe ne correspondent pas.";
+      if(v.nw.length<8)return "Le nouveau mot de passe doit contenir au moins 8 caractères.";
+      return api("POST","/api/me/password",{current:v.current,new:v.nw}).then(async()=>{forced=false;try{await reload();}catch(e){}renderChrome();toast("Mot de passe enregistré");return "";}).catch(e=>e.message);
+    }});
+  const c=$("modal-body").querySelector("[data-close]");
+  if(c){c.textContent="Se déconnecter";c.removeAttribute("data-close");c.addEventListener("click",()=>{forced=false;logout();});}
+}
 const A={
   chip(d){ui[d.k]=d.v;refresh();},
   offers(d){ui.sp=d.id;ui.scat="";ui.sq="";go("boutique");},
@@ -708,6 +762,10 @@ const A={
   "csv-import"(){importModal();},
   "crm-blocked"(){cart=cart.filter(c=>{const it=byId(db.items,c.itemId);return it&&stockOf(it)==="ok";});saveCart();renderChrome();refresh();},
   "r-new"(){refundForm();},
+  "r-attach"(d){attachRid=d.id;const i=$("r-file");i.value="";i.click();},
+  "f-del"(d){openConfirm("Retirer cette pièce jointe ?","Retirer",()=>{act("DELETE","/api/files/"+d.id,undefined,"Pièce retirée");});},
+  "u-reset"(d){const u=byId(db.users,d.id);openConfirm("Générer un mot de passe provisoire pour "+u.nom+" ? Ses sessions en cours seront fermées.","Réinitialiser",async()=>{
+    try{const r=await api("POST","/api/users/"+u.id+"/reset",{});try{await reload();}catch(e){}render();showTemp(r);}catch(e){toast(e.message);}});},
   "r-cancel"(d){openConfirm("Annuler cette demande de remboursement ?","Annuler la demande",()=>{act("POST","/api/refunds/"+d.id+"/cancel",{},"Demande annulée");});},
   "r-process"(d){processForm(byId(db.refunds,d.id));},
   "rule-edit"(d){ruleForm(d.t);},
@@ -742,10 +800,13 @@ view.addEventListener("change",e=>{
   else if(t.dataset.chg){CHG[t.dataset.chg](t.dataset,t);}
 });
 $("modal").addEventListener("click",e=>{
+  const cp=e.target.closest("[data-copy]");
+  if(cp){try{navigator.clipboard.writeText(cp.dataset.copy).then(()=>toast("Copié"),()=>toast("Copie refusée : recopiez-le à la main"));}catch(x){toast("Copie refusée : recopiez-le à la main");}return;}
+  if(forced)return;
   if(e.target.closest("[data-close]")||e.target===$("modal")){closeModal();return;}
   if(e.target.closest("[data-yes]")){const cb=yesCb;closeModal();if(cb)cb();}
 });
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("modal").hidden)closeModal();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("modal").hidden&&!forced)closeModal();});
 window.addEventListener("hashchange",()=>route(true));
 $("logout").addEventListener("click",logout);
 $("chpw").addEventListener("click",()=>{
@@ -758,6 +819,18 @@ $("chpw").addEventListener("click",()=>{
       if(v.nw.length<8)return "Le nouveau mot de passe doit contenir au moins 8 caractères.";
       return api("POST","/api/me/password",{current:v.current,new:v.nw}).then(()=>{toast("Mot de passe modifié");return "";}).catch(e=>e.message);
     }});
+});
+$("r-file").addEventListener("change",async e=>{
+  const f=e.target.files&&e.target.files[0],rid=attachRid;e.target.value="";
+  if(!f||!rid)return;
+  const rr=byId(db.refunds,rid),err=checkFiles([f],((rr&&rr.files)||[]).length);
+  if(err){toast(err);return;}
+  try{await uploadFile(rid,f);await reload();renderChrome();render();toast("Pièce jointe ajoutée");}catch(x){toast(x.message);}
+});
+$("forgot").addEventListener("click",()=>{
+  const m=$("forgot-msg"),c=[CONFIG.contactEmail,CONFIG.contactTel].filter(Boolean).join(" · ");
+  m.textContent="Contactez le CSE"+(c?" ("+c+")":"")+" : un administrateur vous donnera un mot de passe provisoire, que vous remplacerez dès votre connexion.";
+  m.hidden=false;
 });
 $("toggle-pw").addEventListener("click",function(){const p=$("password"),s=p.type==="password";p.type=s?"text":"password";this.textContent=s?"Masquer":"Afficher";});
 $("login-form").addEventListener("submit",async e=>{

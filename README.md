@@ -25,6 +25,19 @@ Avec Docker :
     docker build -t cse-site .
     docker run -d -p 8080:8080 -v cse-data:/data -e CSE_SECURE_COOKIES=1 cse-site
 
+## Mots de passe oubliés
+
+Il n'y a pas d'envoi d'e-mail : sur l'écran de connexion, « Mot de passe oublié ? » invite à contacter le CSE.
+L'administrateur ouvre **Salariés → Réinitialiser le mot de passe** : un mot de passe provisoire (10 caractères) est généré et affiché une seule fois,
+les sessions de la personne sont fermées, et elle doit choisir un nouveau mot de passe dès sa connexion (rien d'autre n'est accessible avant).
+Même principe à la création d'un compte (case « Demander un nouveau mot de passe à la prochaine connexion », cochée par défaut).
+
+## Pièces jointes des remboursements
+
+Le salarié joint ses justificatifs (PDF, JPEG, PNG ; 5 Mo et 5 fichiers maximum par demande) en créant la demande, ou plus tard avec « Ajouter une pièce » tant qu'elle est en attente.
+Le type réel du fichier est vérifié par le serveur (un exécutable renommé en .pdf est refusé). Seuls le salarié concerné et les administrateurs peuvent ouvrir un fichier.
+Les fichiers sont stockés **dans la base SQLite** : une seule sauvegarde suffit, mais la base grossit avec les justificatifs.
+
 ## Variables d’environnement
 
 | Variable | Rôle | Défaut |
@@ -54,14 +67,14 @@ Lanceurs prêts à l’emploi (Windows et Mac/Linux) et mode d’emploi intranet
 
 ## Limites connues
 
-- Les justificatifs de remboursement sont saisis par référence (pas de dépôt de fichier).
-- Pas d’envoi d’e-mails ni de réinitialisation automatique du mot de passe : l’administrateur en définit un nouveau.
+- Pas d’envoi d’e-mails : la réinitialisation du mot de passe passe par l’administrateur (mot de passe provisoire).
+- Pas d’antivirus sur les pièces jointes (seuls PDF, JPEG et PNG sont acceptés, type vérifié).
 - Taux, plafonds, prix et partenaires fournis sont des exemples : à adapter dans l’interface d’administration.
 - Les e-mails et noms des salariés sont des données personnelles : informez les utilisateurs (RGPD) et limitez l’accès au serveur.
 
 ## Tests
 
-    python3 -I -m unittest discover -s tests          # API : rôles, budget, stocks, plafonds, sécurité (30 tests)
+    python3 -I -m unittest discover -s tests          # API : rôles, budget, stocks, plafonds, sécurité (32 tests)
     python3 tests/serve_seeded.py 8099 &              # serveur jetable avec comptes d'exemple (tests uniquement)
     node tests/front_smoke.js http://127.0.0.1:8099   # interface contre ce serveur (Node 18+)
 

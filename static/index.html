@@ -36,6 +36,8 @@
           </div>
         </div>
         <button class="btn red block" type="submit" id="login-btn">Se connecter</button>
+        <p style="margin-top:12px"><button type="button" class="link-btn" id="forgot">Mot de passe oublié ?</button></p>
+        <div class="hint" id="forgot-msg" hidden></div>
       </form></div>
       <form id="setup-form" autocomplete="off" novalidate hidden>
         <h2>Première installation</h2>
@@ -73,6 +75,7 @@
 </section>
 
 <div class="overlay" id="modal" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div id="modal-body"></div></div></div>
+<input type="file" id="r-file" hidden accept="application/pdf,image/jpeg,image/png">
 <div class="toast" id="toast" hidden></div>
 
 <script src="/app.js"></script>
