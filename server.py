@@ -281,8 +281,10 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
     with tx(conn):
         if conn.execute("SELECT COUNT(*) FROM refund_rules").fetchone()[0] == 0:
-            rules = [("sortie", "Sortie", 50, 4000, 15000, 1), ("sport", "Activité sportive", 50, 10000, 20000, 1)]
+            rules = [("sortie", "Sorties", 50, 4000, 15000, 1), ("sport", "Activités sportives et culturelles (ASC)", 50, 10000, 20000, 1)]
             conn.executemany("INSERT INTO refund_rules VALUES (?,?,?,?,?,?)", rules)
+        conn.execute("UPDATE refund_rules SET label='Sorties' WHERE type='sortie' AND label='Sortie'")
+        conn.execute("UPDATE refund_rules SET label=? WHERE type='sport' AND label='Activité sportive'", ("Activités sportives et culturelles (ASC)",))
         if conn.execute("SELECT COUNT(*) FROM bareme_tiers").fetchone()[0] == 0 and not conn.execute("SELECT 1 FROM meta WHERE key='b_couple_c'").fetchone():
             # valeurs d'exemple à adapter dans l'administration (page « Droits »)
             conn.executemany("INSERT INTO bareme_tiers(cmin,cmax,base_c) VALUES (?,?,?)", [(1, 6, 30000), (7, 10, 25000), (11, 18, 20000)])

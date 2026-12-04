@@ -765,7 +765,7 @@ const RTYPES=["sortie","sport"];
 const RSTATUS={pending:"En attente",approved:"Acceptée",paid:"Remboursée",refused:"Refusée",cancelled:"Annulée"};
 const RPILL={pending:"pending",approved:"validated",paid:"ready",refused:"cancelled",cancelled:"cancelled"};
 const defSite=()=>({nom:"CSE · Espace salariés",email:"cse@entreprise.test",tel:"01 00 00 00 00",adresse:"Local du CSE, bâtiment A, rez-de-chaussée",permanence:"Mardi et jeudi, de 12h à 14h"});
-const defRules=()=>({sortie:{label:"Sortie",taux:50,plafond:40,annuel:150,actif:true},sport:{label:"Activité sportive",taux:50,plafond:100,annuel:200,actif:true}});
+const defRules=()=>({sortie:{label:"Sorties",taux:50,plafond:40,annuel:150,actif:true},sport:{label:"Activités sportives et culturelles (ASC)",taux:50,plafond:100,annuel:200,actif:true}});
 const TESTS=[
   {email:"admin@cse.test",nom:"Administrateur CSE",note:"Gère le site, les partenaires et les commandes",pw:"Admin2026!"},
   {email:"camille.laurent@cse.test",nom:"Camille Laurent",note:"Salariée · EMP001",pw:"Camille2026!"},
@@ -1213,9 +1213,10 @@ function renderChrome(){
 /* ================= Blocs communs ================= */
 function budgetBlock(u){
   const used=usedBy(u.id),cap=effBudget(u),left=Math.max(0,cap-used),pct=cap?Math.min(100,Math.round(used/cap*100)):0;
-  return `<h3>Budget de subvention</h3><div class="big num">${money(left)}</div>
+  return `<h3>Budget de subvention boutique</h3><div class="big num">${money(left)}</div>
     <div class="gauge" role="img" aria-label="${pct} % du budget utilisé"><i style="width:${pct}%"></i></div>
-    <div class="gauge-note"><span>${money(used)} utilisés</span><span>sur ${money(cap)}</span></div>`;
+    <div class="gauge-note"><span>${money(used)} utilisés</span><span>sur ${money(cap)}</span></div>
+    <p class="mute" style="font-size:12.5px;margin-top:8px">Achats de la boutique uniquement. Les remboursements (sorties, ASC) ont leurs propres plafonds.</p>`;
 }
 const kpi=(l,v,n,acc)=>`<div class="kpi${acc?" accent":""}"><div class="l">${esc(l)}</div><div class="v num">${v}</div><div class="n">${n||""}</div></div>`;
 function pCard(p,admin){
@@ -1250,7 +1251,7 @@ function vAccueil(){
     <a class="tile" href="#boutique"><b>Boutique</b><span>Articles à tarif CSE</span></a>
     <a class="tile" href="#partenaires"><b>Partenaires</b><span>${db.partners.filter(p=>p.actif).length} prestataires</span></a>
     <a class="tile" href="${adm?"#admin-commandes":"#commandes"}"><b>${adm?"Commandes":"Mes commandes"}</b><span>${adm?"Suivre et valider":"Suivre mes achats"}</span></a>
-    <a class="tile" href="${adm?"#admin-remboursements":"#remboursements"}"><b>Remboursements</b><span>${adm?"Traiter les demandes":"Sorties et activités sportives"}</span></a>
+    <a class="tile" href="${adm?"#admin-remboursements":"#remboursements"}"><b>Remboursements</b><span>${adm?"Traiter les demandes":"Sorties et ASC (activités sportives et culturelles)"}</span></a>
     <a class="tile" href="#infos"><b>Infos et contact</b><span>FAQ, documents, permanence</span></a>
   </div>
   <div class="section-title"><h3>Nos partenaires</h3><a href="#partenaires">Tout voir</a></div>
@@ -1351,7 +1352,7 @@ function vInfos(){
     ["Que se passe-t-il si mon budget est dépassé ?","La commande ne peut pas être validée tant que la subvention dépasse le budget restant. Retirez des articles ou contactez le CSE."],
     ["Puis-je annuler une commande ?","Oui, tant qu’elle est en attente. Après validation, contactez le CSE. Une commande annulée libère votre budget."],
     ["Où retirer ma commande ?","Au local du CSE, aux horaires de permanence, dès que le statut passe à « Prête à retirer »."],
-    ["Comment demander un remboursement ?","Ouvrez la page Remboursements, choisissez « Sortie » ou « Activité sportive », indiquez le montant payé et la référence de votre justificatif. Le montant remboursé dépend du taux et des plafonds fixés par le CSE."]
+    ["Comment demander un remboursement ?","Ouvrez la page Remboursements, choisissez « Sorties » ou « Activités sportives et culturelles (ASC) », indiquez le montant payé et la référence de votre justificatif. Le montant remboursé dépend du taux et des plafonds fixés par le CSE."]
   ];
   return `<div class="page-head"><div><h2>Infos et <span>contact</span></h2></div></div><div class="two-col"><div>
   <div class="panel"><h3>Questions fréquentes</h3>${faq.map(f=>`<details><summary>${esc(f[0])}</summary><p>${esc(f[1])}</p></details>`).join("")}</div>
@@ -1515,7 +1516,7 @@ function userForm(u){
     {k:"email",label:"Adresse e-mail",req:1,ph:"prenom.nom@entreprise.fr"},
     {k:"mat",label:"Matricule",ph:"EMP003"},
     {k:"role",label:"Rôle",type:"select",options:[{v:"salarie",l:"Salarié"},{v:"admin",l:"Administrateur"}]},
-    {k:"plafond",label:"Budget de subvention annuel (€)",type:"number",req:1},
+    {k:"plafond",label:"Budget de subvention boutique annuel (€)",type:"number",req:1},
     {k:"pw",label:u?"Nouveau mot de passe":"Mot de passe",type:"password",req:!u,hint:u?"Laissez vide pour le conserver.":"6 caractères minimum."},
     {k:"mustChange",label:"Demander un nouveau mot de passe à la prochaine connexion",type:"checkbox"},
     {k:"actif",label:"Compte actif",type:"checkbox"}],
@@ -1555,6 +1556,7 @@ function siteForm(){
 
 /* ================= Remboursements (sorties et activités sportives) ================= */
 const rulesOf=t=>db.refundRules[t];
+(function(){try{const r=db.refundRules;if(r){if(r.sortie&&r.sortie.label==="Sortie")r.sortie.label="Sorties";if(r.sport&&r.sport.label==="Activité sportive")r.sport.label="Activités sportives et culturelles (ASC)";}}catch(e){}})();
 const yearOf=iso=>String(iso||"").slice(0,4);
 const capTxt=ru=>[ru.plafond>0?"plafonné à "+money(ru.plafond)+" par demande":"sans plafond par demande",ru.annuel>0?money(ru.annuel)+" maximum par an et par salarié":"sans plafond annuel"].join(", ");
 const rpill=st=>`<span class="pill ${RPILL[st]}">${esc(RSTATUS[st]||st)}</span>`;
@@ -1579,7 +1581,8 @@ function vRemboursements(){
     return `<article class="card${ru.actif?"":" off"}"><h4>${esc(ru.label)}</h4>
       <p class="desc">${ru.actif?`Remboursement de <b>${ru.taux} %</b> du montant payé, ${esc(capTxt(ru))}.`:"Les demandes sont fermées pour ce type de dépense."}</p>
       ${ru.annuel>0?`<div class="gauge" role="img" aria-label="${pct} % du plafond annuel utilisé"><i style="width:${pct}%"></i></div><div class="gauge-note"><span>${money(used)} accordés en ${yr}</span><span>reste ${money(Math.max(0,ru.annuel-used))}</span></div>`:""}</article>`;}).join("");
-  return `<div class="page-head"><div><h2>Mes <span>remboursements</span></h2><p>Sorties et activités sportives : demandez le remboursement d’une partie de la dépense.</p></div><button class="btn red" data-act="r-new">Nouvelle demande</button></div>
+  return `<div class="page-head"><div><h2>Mes <span>remboursements</span></h2><p>Sorties et ASC (activités sportives et culturelles) : demandez le remboursement d’une partie de la dépense.</p></div><button class="btn red" data-act="r-new">Nouvelle demande</button></div>
+  <div class="contact-box" style="margin-bottom:20px;gap:4px"><b>Des plafonds distincts de la boutique</b><span class="mute">Les remboursements ne sont pas pris sur votre budget de subvention de la boutique : les achats boutique ne les consomment pas, et inversement. Les sorties et les ASC ont chacune leur propre plafond annuel.</span></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:26px">${cards}</div>
   <div class="table-wrap"><table style="min-width:760px"><thead><tr><th>Référence</th><th>Dépense</th><th class="r">Montant payé</th><th class="r">Remboursement</th><th>Statut</th><th></th></tr></thead><tbody>
   ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.justif||(r.files||[]).length?`<div style="margin-top:4px;font-size:13px">${r.justif?`<span class="mute">Justificatif : ${esc(r.justif)}</span><br>`:""}${fileLinks(r,true)}</div>`:""}</td>
