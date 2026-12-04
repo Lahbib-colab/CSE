@@ -638,6 +638,13 @@ img,video,iframe{max-width:100%}
   .section-title{margin:30px 0 14px}
   .summary{position:static}
 
+  /* Fenêtres : panneau plein écran en bas */
+  .overlay{padding:0;align-items:flex-end}
+  .modal,.modal.wide{max-width:none;margin:0;border-radius:20px 20px 0 0;max-height:94dvh;overflow-y:auto;padding:22px 18px calc(22px + env(safe-area-inset-bottom))}
+  .viewer{height:60dvh}
+  .toast{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:none;text-align:center}
+}
+@media (max-width:1040px){
   /* Tableaux : une fiche par ligne, sans défilement horizontal */
   table{min-width:0!important}
   .table-wrap{border:0;box-shadow:none;background:transparent;overflow:visible;border-radius:0}
@@ -657,12 +664,6 @@ img,video,iframe{max-width:100%}
   tfoot td{font-weight:700}
   .order-head,.order-foot{flex-wrap:wrap;gap:8px}
   .order .table-wrap{margin:0 12px 12px}
-
-  /* Fenêtres : panneau plein écran en bas */
-  .overlay{padding:0;align-items:flex-end}
-  .modal,.modal.wide{max-width:none;margin:0;border-radius:20px 20px 0 0;max-height:94dvh;overflow-y:auto;padding:22px 18px calc(22px + env(safe-area-inset-bottom))}
-  .viewer{height:60dvh}
-  .toast{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:none;text-align:center}
 }
 @media (max-width:380px){
   .topbar-in{padding:8px 10px;gap:5px}
@@ -674,7 +675,7 @@ img,video,iframe{max-width:100%}
   .kpis{grid-template-columns:1fr 1fr}
 }
 @media (min-width:1500px){main,.topbar-in,.nav-in,.foot-in{max-width:1280px}}
-@media (max-width:760px){td[data-l]{min-height:46px}}
+@media (max-width:1040px){td[data-l]{min-height:46px}}
 
 /* ---- Donuts des plafonds de remboursement ---- */
 .donuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
@@ -702,15 +703,12 @@ td.actions{white-space:normal}
 td.actions .link-btn,td.actions .btn{white-space:nowrap}
 td.actions>*{margin:2px 0}
 .table-wrap td .pill+br+span{display:block;max-width:240px}
-@media (max-width:760px){
+@media (max-width:1040px){
   td.main[data-l]{padding:30px 0 10px 0;text-align:left!important}
   td.main[data-l]::before{width:auto;top:10px}
   td.nw{white-space:normal}
 }
-td.actions:has(>:nth-child(2)){min-width:190px}
-td.actions:has(>:nth-child(3)){min-width:240px}
-@media (max-width:760px){td.actions:has(>:nth-child(2)),td.actions:has(>:nth-child(3)){min-width:0}}
-@media (max-width:760px){td.actions:empty{display:none}tbody tr td:nth-last-child(1):not(.actions):not([colspan]){border-bottom:0}}
+@media (max-width:1040px){td.actions:empty{display:none}tbody tr td:nth-last-child(1):not(.actions):not([colspan]){border-bottom:0}}
 /* Assistant du CSE */
 .bot-fab{position:fixed;right:20px;bottom:20px;z-index:60;display:inline-flex;align-items:center;gap:8px;min-height:50px;padding:0 18px 0 14px;border:0;border-radius:99px;background:var(--red);color:#fff;font:700 14px/1 inherit;cursor:pointer;box-shadow:0 8px 24px rgba(198,13,63,.38),0 2px 6px rgba(0,0,0,.2);transition:transform .18s ease,box-shadow .18s ease}
 .bot-fab:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(198,13,63,.45),0 2px 6px rgba(0,0,0,.2)}
@@ -764,7 +762,8 @@ body:has(#app[hidden]) .bot-fab,body:has(#app[hidden]) .bot{display:none}
 @media (prefers-reduced-motion:reduce){.bot,.bot-fab{animation:none;transition:none}}
 .act-row{display:flex;flex-wrap:wrap;gap:2px 6px;justify-content:flex-end;align-items:center;max-width:300px;margin-left:auto}
 .act-row .link-btn{white-space:nowrap}
-@media (max-width:760px){.act-row{justify-content:flex-start;max-width:none;margin-left:0;width:100%;gap:2px 2px}}
+@media (max-width:1040px){.act-row{justify-content:flex-start;max-width:none;margin-left:0;width:100%;gap:2px 2px}}
 th.ac{width:310px}
 @media (max-width:1100px){th.ac{width:250px}.act-row{max-width:240px}}
-@media (max-width:760px){th.ac{width:auto}}
+@media (max-width:1040px){th.ac{width:auto}}
+@media (min-width:1041px) and (max-width:1200px){th,td{padding:11px 9px}thead th{font-size:11.5px;letter-spacing:.04em}.act-row{gap:2px 2px}}

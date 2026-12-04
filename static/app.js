@@ -1311,6 +1311,7 @@ function decorate(){
 function labelTables(){
   document.querySelectorAll("main table:not([data-lab])").forEach(t=>{
     t.dataset.lab="1";
+    t.querySelectorAll("td.actions").forEach(td=>{if(td.children.length&&!td.querySelector(":scope>.act-row")){const d=document.createElement("div");d.className="act-row";while(td.firstChild)d.appendChild(td.firstChild);td.appendChild(d);}});
     const hs=Array.from(t.querySelectorAll("thead th")).map(h=>{const x=(h.textContent||"").trim();if(/^(Dépense|Article)$/.test(x))h.classList.add("w");return x;});
     if(!hs.length)return;
     t.querySelectorAll("tbody tr,tfoot tr").forEach(tr=>{let i=0;Array.from(tr.children).forEach(td=>{const sp=td.colSpan||1;if(hs[i]&&sp===1){td.setAttribute("data-l",hs[i]);if(/^(Dépense|Article)$/.test(hs[i]))td.classList.add("main");if(hs[i]==="Justificatif")td.classList.add("nw");}i+=sp;});});
