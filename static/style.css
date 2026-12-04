@@ -695,3 +695,19 @@ img,video,iframe{max-width:100%}
 @media (max-width:420px){.donut{flex-direction:column;text-align:center}}
 @media (prefers-reduced-motion:reduce){.dn-v{animation:none}}
 @media (max-width:520px){.topbar .mode{display:none}.topbar-in{flex-wrap:nowrap}.user-chip .who{min-width:0}}
+/* Tableaux : colonnes principales plus larges, actions qui passent à la ligne, justificatifs lisibles */
+th.w{width:32%}
+td.nw{white-space:nowrap}
+td.actions{white-space:normal}
+td.actions .link-btn,td.actions .btn{white-space:nowrap}
+td.actions>*{margin:2px 0}
+.table-wrap td .pill+br+span{display:block;max-width:240px}
+@media (max-width:760px){
+  td.main[data-l]{padding:30px 0 10px 0;text-align:left!important}
+  td.main[data-l]::before{width:auto;top:10px}
+  td.nw{white-space:normal}
+}
+td.actions:has(>:nth-child(2)){min-width:190px}
+td.actions:has(>:nth-child(3)){min-width:240px}
+@media (max-width:760px){td.actions:has(>:nth-child(2)),td.actions:has(>:nth-child(3)){min-width:0}}
+@media (max-width:760px){td.actions:empty{display:none}tbody tr td:nth-last-child(1):not(.actions):not([colspan]){border-bottom:0}}

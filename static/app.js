@@ -341,7 +341,7 @@ function vMesCommandes(){
   <div class="hero-card" style="border:1.5px solid var(--ink);margin-bottom:22px">${budgetBlock(cur)}</div>
   ${mine.length?mine.map(o=>{const t=totals(o.lines);return `<section class="order"><div class="order-head"><span class="ref">${esc(o.ref)}</span><span class="mute grow">${o.date?esc(fmtStamp(o.date)):"Importée du tableur"}</span>${pill(o.statut)}</div>
     <table><thead><tr><th>Article</th><th class="r">Qté</th><th class="r">Total CSE</th><th class="r">Économie</th></tr></thead><tbody>
-    ${o.lines.map(l=>`<tr><td>${esc(l.nom)}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">−${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
+    ${o.lines.map(l=>`<tr><td>${esc(l.nom)}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
     </tbody></table><div class="order-foot"><span><b class="num">${money(t.cse)}</b> à payer · prix public ${money(t.pub)}</span>
     ${o.statut==="pending"?`<button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button>`:""}</div></section>`;}).join("")
   :'<div class="empty">Vous n’avez pas encore passé de commande.<br><br><a class="btn red" href="#boutique">Aller à la boutique</a></div>'}`;
@@ -395,9 +395,9 @@ function vAdminCommandes(){
   ${list.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span><br><span class="mute">${o.date?esc(fmtStamp(o.date)):"Import tableur"}</span></td>
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
     <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span></div>`).join("")}</td>
-    <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">−${money(t.sub)}</td>
+    <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">${money(t.sub)}</td>
     <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td></tr>`;}).join("")||`<tr><td colspan="6" class="empty">Aucune commande.</td></tr>`}
-  </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">−${money(T.sub)}</td><td></td></tr></tfoot>`:""}</table></div>`;
+  </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">${money(T.sub)}</td><td></td></tr></tfoot>`:""}</table></div>`;
 }
 function vAdminPrestataires(){
   return `<div class="page-head"><div><h2>Gestion des <span>prestataires</span></h2><p>Ajoutez un partenaire (billetterie, chocolatier, loisirs) puis ses articles.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un catalogue</button><button class="btn red" data-act="p-add">Ajouter un prestataire</button></div></div>
@@ -1309,9 +1309,9 @@ function decorate(){
 function labelTables(){
   document.querySelectorAll("main table:not([data-lab])").forEach(t=>{
     t.dataset.lab="1";
-    const hs=Array.from(t.querySelectorAll("thead th")).map(h=>(h.textContent||"").trim());
+    const hs=Array.from(t.querySelectorAll("thead th")).map(h=>{const x=(h.textContent||"").trim();if(/^(Dépense|Article)$/.test(x))h.classList.add("w");return x;});
     if(!hs.length)return;
-    t.querySelectorAll("tbody tr,tfoot tr").forEach(tr=>{let i=0;Array.from(tr.children).forEach(td=>{const sp=td.colSpan||1;if(hs[i]&&sp===1)td.setAttribute("data-l",hs[i]);i+=sp;});});
+    t.querySelectorAll("tbody tr,tfoot tr").forEach(tr=>{let i=0;Array.from(tr.children).forEach(td=>{const sp=td.colSpan||1;if(hs[i]&&sp===1){td.setAttribute("data-l",hs[i]);if(/^(Dépense|Article)$/.test(hs[i]))td.classList.add("main");if(hs[i]==="Justificatif")td.classList.add("nw");}i+=sp;});});
   });
 }
 function initUi(){
