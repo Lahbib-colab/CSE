@@ -75,7 +75,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await a.reload(); ok(a.db.refunds.find(x => x.id === rr.id).files.length === 1, "l'admin voit la pièce jointe");
   // droits : déclaration, justificatifs, validation, barème
   ok(c.bannerDroits().includes('#droits'), 'bandeau « dossier à compléter »');
-  await c.api('PUT', '/api/me/droits', { situation: 'pacse', enfants: 1, classif: 'C6' }); await c.reload();
+  await c.api('PUT', '/api/me/droits', { situation: 'pacse', enfants: 1, enfantsNes: [new Date().getFullYear() - 4], classif: 'C6' }); await c.reload();
   ok(c.vDroits().includes('Livret de famille') && c.vDroits().includes('Dernière fiche de paie') && !c.vDroits().includes('Justificatif de domicile'), 'pièces demandées : famille + paie');
   const d1 = await c.uploadDroits('famille', new File(['%PDF-1.4\n%%EOF'], 'pacs.pdf'));
   const d2 = await c.uploadDroits('paie', new File(['%PDF-1.4\n%%EOF'], 'paie.pdf'));
@@ -85,9 +85,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await a.api('PUT', '/api/dfiles/' + d1.id + '/review', { statut: 'validated' }); await a.api('PUT', '/api/dfiles/' + d2.id + '/review', { statut: 'validated' });
   await c.reload(); ok(c.cur.droits.etat === 'validated' && c.cur.plafond === 300 + 100 + 75 && c.cur.budgetSource === 'bareme', 'budget calculé par le barème (475 €)');
   ok(c.fileLinks({ files: [{ id: 'x', name: 'a.pdf', mime: 'application/pdf' }], statut: 'validated' }, false).includes('data-act="view"'), 'pièces de remboursement ouvrables dans le site');
-  // chèques-vacances : proposés par le CSE (pacsé, 1 enfant, C6 : 400 + 100 + 50 = 550 €, 70 + 10 + 5 = 85 % pris en charge)
-  await c.reload(); const of = c.cur && c.db.cvOffers[0]; ok(of.total === 550 && of.pct === 85 && of.payer === 82.5, 'offre calculée par le CSE : 550 € dont 82,50 € à payer');
-  ok(c.vCheques().includes('Camille') === false && c.vCheques().includes('550'), 'page chèques-vacances salarié');
+  // chèques-vacances : proposés par le CSE (pacsé, 1 enfant de 4 ans, C6 : 300 + 100 + 50 = 450 €, 90 % pris en charge)
+  await c.reload(); const of = c.cur && c.db.cvOffers[0]; ok(of.total === 450 && of.pct === 90 && of.payer === 45, 'offre calculée par le CSE : 450 € dont 45 € à payer');
+  ok(c.vCheques().includes('Camille') === false && c.vCheques().includes('450'), 'page chèques-vacances salarié');
   await c.api('POST', '/api/cv/choice', { choix: 'accept' }); await a.reload(); ok(a.vAdminCheques().includes('data-act="cv-done"') || a.vAdminCheques().includes('Souhaité'), 'souhait visible côté admin');
   // réinitialisation du mot de passe
   const emp = a.db.users.find(u => u.email.startsWith('mehdi'));

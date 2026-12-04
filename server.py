@@ -276,7 +276,7 @@ def init_db():
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
     if "must_change" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
-    for col, ddl in (("situation", "TEXT"), ("enfants", "INTEGER NOT NULL DEFAULT 0"), ("classif", "TEXT")):
+    for col, ddl in (("situation", "TEXT"), ("enfants", "INTEGER NOT NULL DEFAULT 0"), ("classif", "TEXT"), ("enfants_nes", "TEXT")):
         if col not in cols:
             conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
     with tx(conn):
@@ -295,11 +295,15 @@ def init_db():
             conn.execute("CREATE TABLE cv_tiers (id INTEGER PRIMARY KEY AUTOINCREMENT, cmin INTEGER NOT NULL, cmax INTEGER NOT NULL, base_c INTEGER NOT NULL DEFAULT 0, pct INTEGER NOT NULL)")
             conn.execute("DELETE FROM meta WHERE key LIKE 'cv\\_%' ESCAPE '\\'")
         if conn.execute("SELECT COUNT(*) FROM cv_tiers").fetchone()[0] == 0 and not conn.execute("SELECT 1 FROM meta WHERE key='cv_couple'").fetchone():
-            # valeurs d'exemple (C6, marié, 2 enfants : 600 € de chèques-vacances dont 90 % pris en charge -> 60 € à payer)
-            conn.executemany("INSERT INTO cv_tiers(cmin,cmax,base_c,pct) VALUES (?,?,?,?)", [(1, 6, 40000, 70), (7, 10, 35000, 60), (11, 18, 30000, 50)])
+            # barème par défaut (C6, marié, 2 enfants de moins de 16 ans : 500 € de chèques-vacances dont 90 % pris en charge -> 50 € à payer)
+            conn.executemany("INSERT INTO cv_tiers(cmin,cmax,base_c,pct) VALUES (?,?,?,?)", [(1, 6, 30000, 90), (7, 10, 27000, 85), (11, 18, 6000, 60)])
             for k, v in (("cv_couple", "10"), ("cv_enfant", "5"), ("cv_max_pct", "90"), ("cv_couple_c", "10000"), ("cv_enfant_c", "5000"),
                          ("cv_enfant_max", "5"), ("cv_actif", "1")):
                 conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", (k, v))
+        if not conn.execute("SELECT 1 FROM meta WHERE key='cv_bareme_v3'").fetchone():  # barème 2026 demandé : appliqué une seule fois
+            conn.execute("DELETE FROM cv_tiers")
+            conn.executemany("INSERT INTO cv_tiers(cmin,cmax,base_c,pct) VALUES (?,?,?,?)", [(1, 6, 30000, 90), (7, 10, 27000, 85), (11, 18, 6000, 60)])
+            conn.execute("INSERT INTO meta(key,value) VALUES ('cv_bareme_v3','1')")
         for k, v in SITE_DEFAULT.items():
             conn.execute("INSERT OR IGNORE INTO meta(key,value) VALUES (?,?)", ("site_" + k, v))
         email = os.environ.get("CSE_ADMIN_EMAIL", "").strip().lower()
@@ -377,7 +381,29 @@ def cv_out(cv):
             "enfantMax": cv["enfantMax"], "maxPct": cv["maxPct"], "actif": cv["actif"], "year": date.today().year}
 
 
-def cv_calc(cv, sit, enfants, classif):
+AGE_LIMITE_ENFANT = 16
+
+
+def parse_nes(raw):
+    """Années de naissance des enfants (texte « 2012,2018 ») -> liste d'entiers."""
+    out = []
+    for x in str(raw or "").split(","):
+        x = x.strip()
+        if x.isdigit():
+            out.append(int(x))
+    return out
+
+
+def enfants_pris_en_compte(enfants, nes, year):
+    """Enfants comptés dans le supplément : on exclut tout enfant ayant atteint (ou dépassé) 16 ans au cours de l'année de référence.
+    Un enfant dont l'année de naissance n'est pas renseignée reste compté."""
+    nes = nes or []
+    eligibles = sum(1 for y in nes if year - y < AGE_LIMITE_ENFANT)
+    inconnus = max(0, (enfants or 0) - len(nes))
+    return eligibles + inconnus
+
+
+def cv_calc(cv, sit, enfants, classif, nes=None):
     """Droit annuel en chèques-vacances, part prise en charge par le CSE et reste à payer, selon classification et situation."""
     p = parse_classif(classif) if classif else None
     if not p or not sit:
@@ -385,16 +411,18 @@ def cv_calc(cv, sit, enfants, classif):
     t = next((t for t in cv["tiers"] if t["cmin"] <= p[1] <= t["cmax"]), None)
     if not t:
         return None
-    k = min(enfants or 0, cv["enfantMax"])
+    year = date.today().year
+    k_ok = enfants_pris_en_compte(enfants, nes, year)
+    k = min(k_ok, cv["enfantMax"])
     total = t["base_c"] + (cv["couple_c"] if sit in COUPLE else 0) + k * cv["enfant_c"]
     pct = max(0, min(t["pct"] + (cv["couple"] if sit in COUPLE else 0) + k * cv["enfant"], cv["maxPct"], 95))
     payer = (total * (100 - pct) + 50) // 100
-    return {"pct": pct, "total_c": total, "payer_c": payer, "charge_c": total - payer}
+    return {"pct": pct, "total_c": total, "payer_c": payer, "charge_c": total - payer, "kids": k, "enfants": enfants or 0}
 
 
 def cv_offer_out(c, row, u, dossier):
     return {"userId": u["id"], "year": date.today().year, "total": euros(c["total_c"]) if c else None, "payer": euros(c["payer_c"]) if c else None,
-            "charge": euros(c["charge_c"]) if c else None, "pct": c["pct"] if c else None, "dossier": dossier,
+            "charge": euros(c["charge_c"]) if c else None, "pct": c["pct"] if c else None, "kids": c.get("kids") if c else None, "enfants": c.get("enfants") if c else None, "dossier": dossier,
             "choix": ("delivered" if row["statut"] == "delivered" else "wanted" if row["statut"] == "pending" else "declined") if row else "proposed",
             "id": row["id"] if row else None, "ref": row["ref"] if row else None, "created": row["created"] if row else None}
 
@@ -408,7 +436,7 @@ def cv_offers(conn, users, bar, cv, docs_by_user):
             continue
         row = rows.get(u["id"])
         info = droits_info(u, docs_by_user.get(u["id"], []), bar)
-        c = cv_calc(cv, u["situation"], u["enfants"], u["classif"])
+        c = cv_calc(cv, u["situation"], u["enfants"], u["classif"], parse_nes(u["enfants_nes"]))
         if row and row["statut"] == "delivered":
             c = {"pct": row["pct"], "total_c": row["total_c"], "payer_c": row["epargne_c"], "charge_c": row["abond_c"]}
         out.append(cv_offer_out(c, row, u, info["etat"]))
@@ -435,7 +463,7 @@ def set_cv_choice(ctx):
         if not cv["actif"] and choix == "accept":
             raise ApiError(409, "L’opération chèques-vacances est fermée.")
         me = conn.execute("SELECT * FROM users WHERE id=?", (u["id"],)).fetchone()
-        c = cv_calc(cv, me["situation"], me["enfants"], me["classif"])
+        c = cv_calc(cv, me["situation"], me["enfants"], me["classif"], parse_nes(me["enfants_nes"]))
         if choix == "accept" and not c:
             raise ApiError(409, "Renseignez votre situation et votre classification (page « Mes droits ») pour connaître votre droit.")
         c = c or {"pct": 0, "total_c": 0, "payer_c": 0, "charge_c": 0}
@@ -458,7 +486,7 @@ def deliver_cv(ctx, rid):
         u = conn.execute("SELECT * FROM users WHERE id=?", (r["user_id"],)).fetchone()
         if droits_info(u, docs_of(conn, u["id"]), load_bareme(conn))["etat"] != "validated":
             raise ApiError(409, "Le dossier de droits du salarié n’est pas validé : vérifiez ses justificatifs avant la remise.")
-        c = cv_calc(load_cv(conn), u["situation"], u["enfants"], u["classif"])
+        c = cv_calc(load_cv(conn), u["situation"], u["enfants"], u["classif"], parse_nes(u["enfants_nes"]))
         if not c:
             raise ApiError(409, "Classification non couverte par le barème.")
         conn.execute("UPDATE cv_requests SET statut='delivered', epargne_c=?, abond_c=?, total_c=?, pct=?, reponse=? WHERE id=?",
@@ -529,7 +557,7 @@ def droits_info(r, docs, bar):
         state = "incomplete"
     else:
         state = "pending"
-    return {"situation": sit, "enfants": enf, "classif": cl, "etat": state, "requis": detail,
+    return {"situation": sit, "enfants": enf, "enfantsNes": parse_nes(r["enfants_nes"]), "classif": cl, "etat": state, "requis": detail,
             "estimation": estimate(bar, sit, enf, cl),
             "docs": [{"id": d["id"], "kind": d["kind"], "name": d["name"], "mime": d["mime"], "size": d["size"],
                       "statut": d["statut"], "note": d["note"], "created": d["created"]} for d in docs]}
@@ -557,28 +585,34 @@ def v_droits(b):
     enf = b.get("enfants", 0)
     if isinstance(enf, bool) or not isinstance(enf, int) or enf < 0 or enf > 15:
         raise ApiError(400, "Le nombre d’enfants à charge doit être un entier entre 0 et 15.")
+    nes = b.get("enfantsNes", [])
+    year = date.today().year
+    if not isinstance(nes, list) or any(isinstance(y, bool) or not isinstance(y, int) or y < year - 40 or y > year for y in nes):
+        raise ApiError(400, "Les années de naissance des enfants doivent être des années valides (ex. 2012).")
+    if len(nes) != enf:
+        raise ApiError(400, "Indiquez l’année de naissance de chacun des %d enfant%s à charge." % (enf, "s" if enf > 1 else "") if enf else "Aucune année de naissance n’est attendue sans enfant à charge.")
     raw = v_str(b, "classif", "Classification", 10, True)
     p = parse_classif(raw)
     if not p:
         raise ApiError(400, "Classification invalide : indiquez la lettre du groupe d’emplois et la classe (ex. C6 pour un technicien), comme sur votre fiche de paie.")
-    return sit, enf, "%s%d" % p
+    return sit, enf, "%s%d" % p, ",".join(str(y) for y in sorted(nes))
 
 
 def set_droits(ctx):
-    sit, enf, cl = v_droits(ctx.body)
+    sit, enf, cl, nes = v_droits(ctx.body)
     with tx(ctx.conn) as conn:
         u = conn.execute("SELECT * FROM users WHERE id=?", (ctx.user["id"],)).fetchone()
-        changed = (u["situation"], u["enfants"], u["classif"]) != (sit, enf, cl)
-        conn.execute("UPDATE users SET situation=?, enfants=?, classif=? WHERE id=?", (sit, enf, cl, u["id"]))
+        changed = (u["situation"], u["enfants"], u["classif"], u["enfants_nes"] or "") != (sit, enf, cl, nes)
+        conn.execute("UPDATE users SET situation=?, enfants=?, classif=?, enfants_nes=? WHERE id=?", (sit, enf, cl, nes, u["id"]))
         if changed:  # déclaration modifiée : les justificatifs validés doivent être revérifiés
             conn.execute("UPDATE rights_docs SET statut='pending', note='Déclaration modifiée : à revérifier', reviewed=NULL WHERE user_id=? AND statut='validated'", (u["id"],))
     return {"ok": True}
 
 
 def admin_set_droits(ctx, uid):
-    sit, enf, cl = v_droits(ctx.body)
+    sit, enf, cl, nes = v_droits(ctx.body)
     with tx(ctx.conn) as conn:
-        if conn.execute("UPDATE users SET situation=?, enfants=?, classif=? WHERE id=? AND role='salarie'", (sit, enf, cl, uid)).rowcount == 0:
+        if conn.execute("UPDATE users SET situation=?, enfants=?, classif=?, enfants_nes=? WHERE id=? AND role='salarie'", (sit, enf, cl, nes, uid)).rowcount == 0:
             raise ApiError(404, "Salarié introuvable.")
     return {"ok": True}
 

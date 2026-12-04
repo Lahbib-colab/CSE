@@ -1,6 +1,7 @@
 """Tests de l'API : lancent un vrai serveur sur un port libre avec une base temporaire.
     python3 -m unittest discover -s tests -v
 """
+import datetime
 import http.client
 import json
 import os
@@ -466,7 +467,7 @@ class ApiTests(unittest.TestCase):
         # pas de justificatif avant déclaration
         self.assertEqual(self._updroit(c, "paie", pdf)[0], 409)
         # marié + 2 enfants, classe 6 : famille + paie requis (pas de domicile)
-        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "classif": "c 6"})[0], 200)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "enfantsNes": [datetime.date.today().year - 5, datetime.date.today().year - 9], "classif": "c 6"})[0], 200)
         me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
         self.assertEqual(me["droits"]["classif"], "C6")
         self.assertEqual([x["kind"] for x in me["droits"]["requis"]], ["famille", "paie"])
@@ -508,7 +509,7 @@ class ApiTests(unittest.TestCase):
         st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 5}]})
         self.assertEqual(st, 200, r)
         # modification de la déclaration : justificatifs validés repassent en attente, budget manuel
-        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 3, "classif": "C6"})[0], 200)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 3, "enfantsNes": [datetime.date.today().year - 3, datetime.date.today().year - 7, datetime.date.today().year - 11], "classif": "C6"})[0], 200)
         me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
         self.assertEqual(me["droits"]["etat"], "pending")
         self.assertEqual(me["plafond"], 50)
@@ -611,10 +612,29 @@ class ApiTests(unittest.TestCase):
         o = offer(c)
         self.assertEqual((o["choix"], o["total"]), ("proposed", None))  # situation inconnue
         self.assertEqual(c.call("POST", "/api/cv/choice", {"choix": "accept"})[0], 409)
-        c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "classif": "C6"})
-        # exemple : C6, marié, 2 enfants -> 600 € de chèques-vacances, 90 % pris en charge, 60 € à payer
+        yr = datetime.date.today().year
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "classif": "C6"})[0], 400)  # années de naissance exigées
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "enfantsNes": [yr - 5], "classif": "C6"})[0], 400)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 1, "enfantsNes": [yr + 1], "classif": "C6"})[0], 400)
+        self.assertEqual(c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 0, "enfantsNes": [yr - 5], "classif": "C6"})[0], 400)
+        c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "enfantsNes": [yr - 5, yr - 9], "classif": "C6"})
+        # barème 1-6 : 300 € à 90 % ; couple +100 € ; 2 enfants de moins de 16 ans +2 x 50 € -> 500 €, 90 % pris en charge, 50 € à payer
         o = offer(c)
-        self.assertEqual((o["total"], o["pct"], o["charge"], o["payer"], o["choix"]), (600.0, 90, 540.0, 60.0, "proposed"), o)
+        self.assertEqual((o["total"], o["pct"], o["charge"], o["payer"], o["kids"], o["choix"]), (500.0, 90, 450.0, 50.0, 2, "proposed"), o)
+        # un enfant qui atteint 16 ans dans l'année (né en yr-16) ou plus est exclu du supplément ; yr-15 est encore compté
+        c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 3, "enfantsNes": [yr - 16, yr - 20, yr - 15], "classif": "C6"})
+        o = offer(c)
+        self.assertEqual((o["total"], o["kids"], o["enfants"]), (450.0, 1, 3), o)
+        c.call("PUT", "/api/me/droits", {"situation": "seul", "enfants": 1, "enfantsNes": [yr - 16], "classif": "C6"})
+        self.assertEqual(offer(c)["total"], 300.0)
+        # barème : 7-10 -> 270 € / 85 %, 11-18 -> 60 € / 60 %
+        c.call("PUT", "/api/me/droits", {"situation": "seul", "enfants": 0, "classif": "D8"})
+        o = offer(c)
+        self.assertEqual((o["total"], o["pct"], o["payer"]), (270.0, 85, 40.5), o)
+        c.call("PUT", "/api/me/droits", {"situation": "seul", "enfants": 0, "classif": "F11"})
+        o = offer(c)
+        self.assertEqual((o["total"], o["pct"], o["payer"]), (60.0, 60, 24.0), o)
+        c.call("PUT", "/api/me/droits", {"situation": "marie", "enfants": 2, "enfantsNes": [yr - 5, yr - 9], "classif": "C6"})
         # aucun lien avec le budget de subvention ni les remboursements
         me = c.call("GET", "/api/bootstrap")[1]["db"]["users"][0]
         self.assertEqual(me["plafond"], 50)
@@ -647,7 +667,7 @@ class ApiTests(unittest.TestCase):
         bad = {**cv, "tiers": [{"cmin": 1, "cmax": 8, "base": 1, "pct": 50}, {"cmin": 8, "cmax": 18, "base": 1, "pct": 40}]}
         self.assertEqual(a.call("PUT", "/api/cv", bad)[0], 400)
         self.assertEqual(a.call("PUT", "/api/cv", {**cv, "tiers": [{"cmin": 1, "cmax": 18, "base": 100, "pct": 50}], "coupleEur": 0, "enfantEur": 0})[0], 200)
-        self.assertEqual(offer(c)["total"], 600.0)
+        self.assertEqual(offer(c)["total"], 500.0)
         # fermeture de l'opération
         self.assertEqual(a.call("PUT", "/api/cv", {**cv, "actif": False})[0], 200)
         a.call("PUT", "/api/cv", cv)

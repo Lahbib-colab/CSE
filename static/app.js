@@ -1111,13 +1111,18 @@ function openViewer(url,name,mime){
 function estBlock(d){return "";}
 function declForm(u,d,adminMode){
   const dd=d||{};
-  openForm({title:adminMode?"Droits de "+u.nom:"Ma situation",values:{situation:dd.situation||"seul",enfants:dd.enfants||0,classif:dd.classif||""},fields:[
+  openForm({title:adminMode?"Droits de "+u.nom:"Ma situation",values:{situation:dd.situation||"seul",enfants:dd.enfants||0,nes:(dd.enfantsNes||[]).join(", "),classif:dd.classif||""},fields:[
     {k:"situation",label:"Situation familiale",type:"select",options:Object.keys(SIT).map(k=>({v:k,l:SIT[k]}))},
     {k:"enfants",label:"Enfants à charge",type:"number",req:1,hint:"Nombre entier."},
+    {k:"nes",label:"Années de naissance des enfants",ph:"Ex. 2012, 2018",hint:"Une année par enfant. Dans le calcul des chèques-vacances, un enfant ayant atteint 16 ans dans l’année n’ouvre plus droit au supplément."},
     {k:"classif",label:"Classification (fiche de paie)",req:1,ph:"Ex. C6",hint:"Convention collective de la métallurgie : lettre du groupe (A à I) + classe (1 à 18). Technicien : C6."}],
     onSave(v){
       if(!Number.isInteger(v.enfants))return "Le nombre d’enfants doit être un entier.";
-      const body={situation:v.situation,enfants:v.enfants,classif:v.classif};
+      const nes=parseNes(v.nes),yr=new Date().getFullYear();
+      if(nes.some(y=>Number.isNaN(y)||y<yr-40||y>yr))return "Les années de naissance doivent comporter 4 chiffres (ex. 2012), séparées par des virgules.";
+      if(nes.length!==v.enfants)return v.enfants?"Indiquez l’année de naissance de chacun des "+v.enfants+" enfant"+(v.enfants>1?"s":"")+" à charge.":"Aucune année de naissance n’est attendue sans enfant à charge.";
+      nes.sort((a,b)=>a-b);
+      const body={situation:v.situation,enfants:v.enfants,enfantsNes:nes,classif:v.classif};
       return save("PUT",adminMode?"/api/users/"+u.id+"/droits":"/api/me/droits",body,"Situation enregistrée");
     }});
 }
@@ -1144,7 +1149,7 @@ function vDroits(){
     ${docs.length<4?dzHtml({accept:"application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png",multiple:true,cls:"dz-direct",attrs:`data-dz="d-up" data-k="${q.kind}"`,title:"Déposez vos justificatifs ici",hint:"PDF, JPEG ou PNG · 5 Mo maximum · "+(4-docs.length)+" fichier"+(4-docs.length>1?"s":"")+" possible"+(4-docs.length>1?"s":"")}):""}</div>`;}).join("");
   return `<div class="page-head"><div><h2>Mes <span>droits</span></h2><p>Votre situation familiale, votre classification et vos justificatifs servent à calculer vos droits, notamment vos chèques-vacances.</p></div><button class="btn red" data-act="d-decl">${decl?"Modifier ma situation":"Renseigner ma situation"}</button></div>
   <div class="panel" style="margin-bottom:16px"><h3>Ma déclaration <span class="pill ${et[0]}">${et[1]}</span></h3>
-  ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
+  ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge${(d.enfantsNes||[]).length?" (nés en "+d.enfantsNes.join(", ")+")":""} · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
   ${estBlock(d)}
   ${db.bareme.requireDossier&&d.etat!=="validated"?'<p class="mute" style="font-size:13px"><b>Les commandes et remboursements sont bloqués tant que le dossier n’est pas validé.</b></p>':""}</div>
   ${decl?`<div class="section-title"><h3>Justificatifs à fournir</h3></div>${rows}`:""}`;
@@ -1183,12 +1188,16 @@ function reviewForm(id,ok){
 const CVCH={proposed:["","Proposé"],wanted:["pending","Souhaité"],declined:["cancelled","Décliné"],delivered:["ready","Remis"]};
 const cvpill=c=>{const p=CVCH[c]||["",c];return `<span class="pill ${p[0]}">${p[1]}</span>`;};
 const myOffer=()=>db.cvOffers.find(o=>o.userId===cur.id);
+const CV_AGE=16;
+function parseNes(raw){return String(raw||"").split(/[\s,;]+/).filter(Boolean).map(x=>/^\d{4}$/.test(x)?+x:NaN);}
+/* Enfants comptés dans le supplément : on exclut tout enfant ayant atteint (ou dépassé) 16 ans au cours de l’année de référence ; année inconnue = compté. */
+function cvKids(d,year){const nes=d.enfantsNes||[];return nes.filter(y=>year-y<CV_AGE).length+Math.max(0,(d.enfants||0)-nes.length);}
 function cvBreak(u){
   const d=u.droits||{},cv=db.cv,p=/^([A-I])(\d+)$/.exec(d.classif||"");
   if(!p||!d.situation)return null;
   const t=cv.tiers.find(x=>x.cmin<=+p[2]&&+p[2]<=x.cmax);if(!t)return null;
-  const couple=["marie","pacse","concubin"].includes(d.situation),k=Math.min(d.enfants||0,cv.enfantMax);
-  return {base:t.base,couple:couple?cv.coupleEur:0,kids:k*cv.enfantEur,pBase:t.pct,pCouple:couple?cv.couple:0,pKids:k*cv.enfant};
+  const couple=["marie","pacse","concubin"].includes(d.situation),ok=cvKids(d,(db.cv.year||new Date().getFullYear())),k=Math.min(ok,cv.enfantMax),excl=Math.max(0,(d.enfants||0)-ok);
+  return {base:t.base,couple:couple?cv.coupleEur:0,kids:k*cv.enfantEur,nk:k,excl,pBase:t.pct,pCouple:couple?cv.couple:0,pKids:k*cv.enfant};
 }
 function vCheques(){
   const o=myOffer(),cv=db.cv,b=cvBreak(cur),calc=o&&o.total!=null;
@@ -1197,7 +1206,7 @@ function vCheques(){
   ${!calc?`<div class="panel"><p>Votre droit sera calculé dès que votre situation et votre classification seront renseignées (et couvertes par le barème).</p><p style="margin-top:10px"><a class="btn red" href="#droits">Renseigner mes droits</a></p></div>`:`
   <div class="panel" style="margin-bottom:16px"><h3>Votre offre ${cv.year} ${cvpill(o.choix)}</h3>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:10px 0">${kpi("Votre droit",money(o.total),"en chèques-vacances")}${kpi("Pris en charge par le CSE",money(o.charge),o.pct+" %")}${kpi("Reste à payer",money(o.payer),"par vous",true)}</div>
-  ${b&&o.choix!=="delivered"?`<p class="mute" style="font-size:13px">Calcul : classification ${esc(cur.droits.classif)} → ${money(b.base)}${b.couple?" + "+money(b.couple)+" (couple)":""}${b.kids?" + "+money(b.kids)+" (enfants)":""}. Prise en charge : ${b.pBase} %${b.pCouple?" + "+b.pCouple+" points":""}${b.pKids?" + "+b.pKids+" points":""}, plafonnée à ${cv.maxPct} %.</p>`:""}
+  ${b&&o.choix!=="delivered"?`<p class="mute" style="font-size:13px">Calcul : classification ${esc(cur.droits.classif)} → ${money(b.base)}${b.couple?" + "+money(b.couple)+" (couple)":""}${b.kids?" + "+money(b.kids)+" ("+b.nk+" enfant"+(b.nk>1?"s":"")+" de moins de 16 ans)":""}${b.excl?" ; "+b.excl+" enfant"+(b.excl>1?"s":"")+" de 16 ans ou plus non compté"+(b.excl>1?"s":""):""}. Prise en charge : ${b.pBase} %${b.pCouple?" + "+b.pCouple+" points":""}${b.pKids?" + "+b.pKids+" points":""}, plafonnée à ${cv.maxPct} %.</p>`:""}
   <p style="margin:10px 0"><b>Sans obligation d’achat</b> : vous choisissez d’en bénéficier ou non. Cette offre est indépendante des remboursements et des activités.</p>
   ${prov?`<p class="mute" style="font-size:13px">Montant provisoire, confirmé à la remise une fois votre dossier de droits validé. <a href="#droits">Mes droits</a></p>`:""}
   ${o.choix==="delivered"?`<p class="mute">Chèques-vacances remis.</p>`:`<div class="row-actions">
@@ -1218,7 +1227,7 @@ function vAdminCheques(){
   <tr><td>Couple (marié, pacsé, concubin)</td><td class="r num">+ ${money(cv.coupleEur)}</td><td class="r num">+ ${cv.couple} points</td></tr>
   <tr><td>Par enfant à charge (jusqu’à ${cv.enfantMax})</td><td class="r num">+ ${money(cv.enfantEur)}</td><td class="r num">+ ${cv.enfant} points</td></tr>
   <tr><td>Prise en charge maximale</td><td></td><td class="r num">${cv.maxPct} %</td></tr></tbody></table></div>
-  <p class="mute" style="font-size:13px">Exemple : C6, marié, 2 enfants → 600 € de chèques-vacances, 90 % pris en charge, 60 € à payer. Valeurs d’exemple à adapter.</p></div>
+  <p class="mute" style="font-size:13px">Exemple : C6, marié, 2 enfants de moins de 16 ans → 500 € de chèques-vacances, 90 % pris en charge, 50 € à payer. Le supplément enfant ne compte pas les enfants ayant atteint 16 ans dans l’année.</p></div>
   <div class="table-wrap"><table><thead><tr><th>Salarié</th><th class="r">Droit</th><th class="r">CSE</th><th class="r">Reste à payer</th><th>Dossier</th><th>Choix</th><th></th></tr></thead><tbody>
   ${offers.map(o=>{const u=byId(db.users,o.userId)||{},et=ETAT[o.dossier]||ETAT.incomplete;return `<tr><td><b>${esc(u.nom||"—")}</b><br><span class="mute">${esc(u.mat||"")}${u.droits&&u.droits.classif?" · "+esc(u.droits.classif):""}</span></td>
   <td class="r num">${o.total!=null?money(o.total):"—"}</td><td class="r num">${o.total!=null?money(o.charge)+' <span class="mute">('+o.pct+" %)</span>":"—"}</td><td class="r num"><b>${o.total!=null?money(o.payer):"—"}</b></td>
