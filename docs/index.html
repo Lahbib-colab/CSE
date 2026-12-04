@@ -685,6 +685,26 @@ img,video,iframe{max-width:100%}
 .dz-direct small{flex-basis:100%}
 @media (max-width:760px){.dz{padding:18px 14px}.dz-t span{display:block}}
 @media (max-width:760px){td[data-l]{min-height:46px}}
+
+/* ---- Donuts des plafonds de remboursement ---- */
+.donuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.donut{display:flex;align-items:center;gap:18px;padding:18px 20px;background:var(--paper);border:1px solid var(--bd);border-radius:var(--r-l);box-shadow:var(--sh-1);transition:box-shadow .2s var(--ease),transform .2s var(--ease)}
+.donut:hover{box-shadow:var(--sh-2);transform:translateY(-2px)}
+.donut svg{width:132px;height:132px;flex:none}
+.dn-bg,.dn-v{fill:none;stroke-width:12}
+.dn-bg{stroke:var(--bd)}
+.dn-v{stroke:var(--red);stroke-linecap:round;animation:dn 1s var(--ease) both}
+@keyframes dn{from{stroke-dasharray:0 999}}
+.dn-n{font:800 15px var(--font-display,inherit);fill:var(--ink);text-anchor:middle}
+.dn-s{font:600 9px var(--font-display,inherit);fill:var(--mute);text-anchor:middle;text-transform:uppercase;letter-spacing:.08em}
+.dn-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dn-t b{font-size:16px;line-height:1.25}
+.dn-t span{font-size:13px;color:var(--ink2)}
+.dn-t .mute{color:var(--mute);font-size:12.5px}
+.donut.off{opacity:.6}
+@media (max-width:420px){.donut{flex-direction:column;text-align:center}}
+@media (prefers-reduced-motion:reduce){.dn-v{animation:none}}
+@media (max-width:520px){.topbar .mode{display:none}.topbar-in{flex-wrap:nowrap}.user-chip .who{min-width:0}}
 </style>
 </head>
 <body>
@@ -1234,6 +1254,13 @@ function pCard(p,admin){
 }
 
 /* ================= Vues salarié ================= */
+function donut(ru,used,yr){
+  const cap=ru.annuel,R=46,C=2*Math.PI*R,pct=cap>0?Math.min(1,used/cap):0,left=Math.max(0,cap-used);
+  const arc=cap>0?`<circle class="dn-v" cx="60" cy="60" r="${R}" stroke-dasharray="${(C*pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 60 60)"/>`:"";
+  const mid=cap>0?`<text x="60" y="58" class="dn-n">${money(left)}</text><text x="60" y="75" class="dn-s">restant</text>`:`<text x="60" y="65" class="dn-n" style="font-size:11px">Sans plafond</text>`;
+  return `<div class="donut${ru.actif?"":" off"}"><svg viewBox="0 0 120 120" role="img" aria-label="${esc(ru.label)} : ${cap>0?money(used)+" utilisés sur "+money(cap):"sans plafond annuel"}"><circle class="dn-bg" cx="60" cy="60" r="${R}"/>${arc}${mid}</svg>
+    <div class="dn-t"><b>${esc(ru.label)}</b><span>${cap>0?money(used)+" accordés sur "+money(cap)+" en "+yr:"Aucun plafond annuel en "+yr}</span><span class="mute">${ru.actif?esc(capTxt(ru).split(", ")[0]):"Demandes fermées"} · ${ru.taux} %</span></div></div>`;
+}
 function vAccueil(){
   const adm=isAdmin(),first=cur.nom.split(" ")[0];
   const news=[...db.news].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
@@ -1253,6 +1280,8 @@ function vAccueil(){
     <a class="tile" href="${adm?"#admin-remboursements":"#remboursements"}"><b>Remboursements</b><span>${adm?"Traiter les demandes":"Sorties et ASC (activités sportives et culturelles)"}</span></a>
     <a class="tile" href="#infos"><b>Infos et contact</b><span>FAQ, documents, permanence</span></a>
   </div>
+  ${adm?"":`<div class="section-title"><h3>Mes plafonds de remboursement</h3><a href="#remboursements">Faire une demande</a></div>
+  <div class="donuts">${RTYPES.map(t=>donut(rulesOf(t),rUsed(cur.id,t,String(new Date().getFullYear()),""),new Date().getFullYear())).join("")}</div>`}
   <div class="section-title"><h3>Nos partenaires</h3><a href="#partenaires">Tout voir</a></div>
   <div class="grid">${parts.map(p=>pCard(p)).join("")}</div>
   <div class="two-col">

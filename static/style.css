@@ -675,3 +675,23 @@ img,video,iframe{max-width:100%}
 }
 @media (min-width:1500px){main,.topbar-in,.nav-in,.foot-in{max-width:1280px}}
 @media (max-width:760px){td[data-l]{min-height:46px}}
+
+/* ---- Donuts des plafonds de remboursement ---- */
+.donuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.donut{display:flex;align-items:center;gap:18px;padding:18px 20px;background:var(--paper);border:1px solid var(--bd);border-radius:var(--r-l);box-shadow:var(--sh-1);transition:box-shadow .2s var(--ease),transform .2s var(--ease)}
+.donut:hover{box-shadow:var(--sh-2);transform:translateY(-2px)}
+.donut svg{width:132px;height:132px;flex:none}
+.dn-bg,.dn-v{fill:none;stroke-width:12}
+.dn-bg{stroke:var(--bd)}
+.dn-v{stroke:var(--red);stroke-linecap:round;animation:dn 1s var(--ease) both}
+@keyframes dn{from{stroke-dasharray:0 999}}
+.dn-n{font:800 15px var(--font-display,inherit);fill:var(--ink);text-anchor:middle}
+.dn-s{font:600 9px var(--font-display,inherit);fill:var(--mute);text-anchor:middle;text-transform:uppercase;letter-spacing:.08em}
+.dn-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dn-t b{font-size:16px;line-height:1.25}
+.dn-t span{font-size:13px;color:var(--ink2)}
+.dn-t .mute{color:var(--mute);font-size:12.5px}
+.donut.off{opacity:.6}
+@media (max-width:420px){.donut{flex-direction:column;text-align:center}}
+@media (prefers-reduced-motion:reduce){.dn-v{animation:none}}
+@media (max-width:520px){.topbar .mode{display:none}.topbar-in{flex-wrap:nowrap}.user-chip .who{min-width:0}}

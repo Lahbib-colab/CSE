@@ -238,6 +238,13 @@ function pCard(p,admin){
 }
 
 /* ================= Vues salarié ================= */
+function donut(ru,used,yr){
+  const cap=ru.annuel,R=46,C=2*Math.PI*R,pct=cap>0?Math.min(1,used/cap):0,left=Math.max(0,cap-used);
+  const arc=cap>0?`<circle class="dn-v" cx="60" cy="60" r="${R}" stroke-dasharray="${(C*pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 60 60)"/>`:"";
+  const mid=cap>0?`<text x="60" y="58" class="dn-n">${money(left)}</text><text x="60" y="75" class="dn-s">restant</text>`:`<text x="60" y="65" class="dn-n" style="font-size:11px">Sans plafond</text>`;
+  return `<div class="donut${ru.actif?"":" off"}"><svg viewBox="0 0 120 120" role="img" aria-label="${esc(ru.label)} : ${cap>0?money(used)+" utilisés sur "+money(cap):"sans plafond annuel"}"><circle class="dn-bg" cx="60" cy="60" r="${R}"/>${arc}${mid}</svg>
+    <div class="dn-t"><b>${esc(ru.label)}</b><span>${cap>0?money(used)+" accordés sur "+money(cap)+" en "+yr:"Aucun plafond annuel en "+yr}</span><span class="mute">${ru.actif?esc(capTxt(ru).split(", ")[0]):"Demandes fermées"} · ${ru.taux} %</span></div></div>`;
+}
 function vAccueil(){
   const adm=isAdmin(),first=cur.nom.split(" ")[0];
   const news=[...db.news].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3);
@@ -257,6 +264,8 @@ function vAccueil(){
     <a class="tile" href="${adm?"#admin-remboursements":"#remboursements"}"><b>Remboursements</b><span>${adm?"Traiter les demandes":"Sorties et ASC (activités sportives et culturelles)"}</span></a>
     <a class="tile" href="#infos"><b>Infos et contact</b><span>FAQ, documents, permanence</span></a>
   </div>
+  ${adm?"":`<div class="section-title"><h3>Mes plafonds de remboursement</h3><a href="#remboursements">Faire une demande</a></div>
+  <div class="donuts">${RTYPES.map(t=>donut(rulesOf(t),rUsed(cur.id,t,String(new Date().getFullYear()),""),new Date().getFullYear())).join("")}</div>`}
   <div class="section-title"><h3>Nos partenaires</h3><a href="#partenaires">Tout voir</a></div>
   <div class="grid">${parts.map(p=>pCard(p)).join("")}</div>
   <div class="two-col">
@@ -1126,6 +1135,21 @@ function bannerDroits(){
   const d=cur.droits,t=d.etat==="pending"?"Votre dossier de droits est en cours de vérification par le CSE.":"Complétez votre dossier de droits (situation et justificatifs) pour que vos droits (chèques-vacances) soient calculés.";
   return `<div class="error" style="background:var(--soft);border-color:var(--line);color:var(--ink);margin-bottom:14px">${t} <a href="#droits">Mes droits</a></div>`;
 }
+function vDroits(){
+  const u=cur,d=u.droits||{requis:[],docs:[]},et=ETAT[d.etat]||ETAT.incomplete,decl=!!(d.situation&&d.classif);
+  const rows=d.requis.map(q=>{
+    const docs=d.docs.filter(x=>x.kind===q.kind);
+    return `<div class="panel" style="margin-bottom:12px"><h3>${esc(q.label)} ${dpill(q.statut)}</h3><p class="hint">${esc(KIND_HELP[q.kind])}</p>
+    ${docs.map(x=>`<div style="margin:6px 0">${viewBtn("/api/dfiles/"+x.id,x)} ${dpill(x.statut)}${x.note?` <span class="mute">— ${esc(x.note)}</span>`:""}${x.statut!=="validated"?` <button class="link-btn danger" data-act="d-del" data-id="${x.id}" aria-label="Retirer ${esc(x.name)}">×</button>`:""}</div>`).join("")}
+    ${docs.length<4?dzHtml({accept:"application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png",multiple:true,cls:"dz-direct",attrs:`data-dz="d-up" data-k="${q.kind}"`,title:"Déposez vos justificatifs ici",hint:"PDF, JPEG ou PNG · 5 Mo maximum · "+(4-docs.length)+" fichier"+(4-docs.length>1?"s":"")+" possible"+(4-docs.length>1?"s":"")}):""}</div>`;}).join("");
+  return `<div class="page-head"><div><h2>Mes <span>droits</span></h2><p>Votre situation familiale, votre classification et vos justificatifs servent à calculer vos droits, notamment vos chèques-vacances.</p></div><button class="btn red" data-act="d-decl">${decl?"Modifier ma situation":"Renseigner ma situation"}</button></div>
+  <div class="panel" style="margin-bottom:16px"><h3>Ma déclaration <span class="pill ${et[0]}">${et[1]}</span></h3>
+  ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
+  ${estBlock(d)}
+  ${db.bareme.requireDossier&&d.etat!=="validated"?'<p class="mute" style="font-size:13px"><b>Les commandes et remboursements sont bloqués tant que le dossier n’est pas validé.</b></p>':""}</div>
+  ${decl?`<div class="section-title"><h3>Justificatifs à fournir</h3></div>${rows}`:""}`;
+}
+
 function vAdminDroits(){
   const b=db.bareme,sal=db.users.filter(u=>u.role==="salarie");
   const queue=sal.filter(u=>u.droits&&u.droits.docs.length);
