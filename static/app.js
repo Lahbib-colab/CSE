@@ -178,7 +178,7 @@ const ROUTES={
 };
 const NAV=[["accueil","Accueil"],["partenaires","Partenaires"],["boutique","Boutique"],["actualites","Actualités et agenda"],["infos","Infos et contact"]];
 const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"],["cheques","Chèques-vacances"],["droits","Mes droits"]];
-const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits et barème"],["admin-cheques","Chèques-vacances"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
+const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits"],["admin-cheques","Chèques-vacances"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
 let curRoute="accueil";
 function route(scroll){
   if(!cur)return;
@@ -217,11 +217,9 @@ function renderChrome(){
 
 /* ================= Blocs communs ================= */
 function budgetBlock(u){
-  const used=usedBy(u.id),cap=u.plafond||0,left=Math.max(0,cap-used),pct=cap?Math.min(100,Math.round(used/cap*100)):0;
-  return `<h3>Budget de subvention boutique</h3><div class="big num">${money(left)}</div>
-    <div class="gauge" role="img" aria-label="${pct} % du budget utilisé"><i style="width:${pct}%"></i></div>
-    <div class="gauge-note"><span>${money(used)} utilisés</span><span>sur ${money(cap)}</span></div>
-    <p class="mute" style="font-size:12.5px;margin-top:8px">Achats de la boutique uniquement. Les remboursements (sorties, ASC) ont leurs propres plafonds.</p>`;
+  const sav=usedBy(u.id),n=live().filter(o=>o.userId===u.id&&(o.year==null||o.year===thisYear())).length;
+  return `<h3>Vos économies avec le CSE</h3><div class="big num">${money(sav)}</div>
+    <p class="mute" style="font-size:13px;margin-top:6px">${n?`économisés en ${thisYear()} sur ${n} commande${n>1?"s":""}.`:"Passez commande : les tarifs de la boutique sont déjà préférentiels."} Pas de plafond d’achat.</p>`;
 }
 const kpi=(l,v,n,acc)=>`<div class="kpi${acc?" accent":""}"><div class="l">${esc(l)}</div><div class="v num">${v}</div><div class="n">${n||""}</div></div>`;
 function pCard(p,admin){
@@ -250,7 +248,7 @@ function vAccueil(){
   const act=adm?`<a class="btn red" href="#admin-commandes">Gérer les commandes</a><a class="btn ghost-w" href="#admin-prestataires">Ajouter un prestataire</a>`
     :`<a class="btn red" href="#boutique">Commander</a><a class="btn ghost-w" href="#partenaires">Voir les partenaires</a>`;
   return bannerDroits()+`<section class="hero"><div><h1>Bonjour <em>${esc(first)}</em></h1>
-    <p>${adm?"Pilotez les partenaires, les articles et les commandes du CSE depuis un seul endroit.":"Commandez chez nos partenaires au tarif CSE. Votre subvention est calculée automatiquement."}</p>
+    <p>${adm?"Pilotez les partenaires, les articles et les commandes du CSE depuis un seul endroit.":"Commandez chez nos partenaires : les tarifs CSE sont déjà préférentiels, sans plafond d’achat."}</p>
     <div class="hero-actions">${act}</div></div><div class="hero-card">${side}</div></section>
   <div class="tiles">
     <a class="tile" href="#boutique"><b>Boutique</b><span>Articles à tarif CSE</span></a>
@@ -311,7 +309,7 @@ function vBoutique(){
     ${list.length?`<div class="grid">${cards}</div>`:'<div class="empty">Aucun article ne correspond à votre recherche.</div>'}`;
 }
 function vPanier(){
-  const lines=cartLines(),t=totals(lines),used=usedBy(cur.id),left=cur.plafond-used,over=t.sub>left+0.001;
+  const lines=cartLines(),t=totals(lines),over=false;
   const bl=cartBlocked(),notice=bl.length?`<div class="error">Certains articles ne peuvent plus être commandés : ${bl.map(i=>esc(i.nom)+" ("+STOCK[stockOf(i)].toLowerCase()+")").join(", ")}. <button class="link-btn danger" data-act="crm-blocked">Les retirer du panier</button></div>`:"";
   if(!lines.length)return `<div class="page-head"><div><h2>Mon <span>panier</span></h2></div></div>${notice}<div class="empty">Votre panier est vide.<br><br><a class="btn red" href="#boutique">Aller à la boutique</a></div>`;
   return `<div class="page-head"><div><h2>Mon <span>panier</span></h2><p>Vérifiez vos articles avant de valider la commande.</p></div></div>
@@ -323,10 +321,9 @@ function vPanier(){
   </tbody></table></div>
   <aside class="summary"><h3>Récapitulatif</h3>
     <div class="sum-row"><span>Prix public</span><span class="num">${money(t.pub)}</span></div>
-    <div class="sum-row"><span>Subvention CSE</span><span class="num sub-badge">−${money(t.sub)}</span></div>
+    <div class="sum-row"><span>Économie CSE</span><span class="num sub-badge">−${money(t.sub)}</span></div>
     <div class="sum-row total"><span>À payer</span><span class="num">${money(t.cse)}</span></div>
-    <div style="margin-top:16px"><div class="gauge-note"><span>Budget restant</span><span class="num">${money(Math.max(0,left))}</span></div></div>
-    ${over?`<div class="error" style="margin-top:12px">La subvention de cette commande (${money(t.sub)}) dépasse votre budget restant (${money(Math.max(0,left))}). Retirez des articles.</div>`:""}
+    <p class="mute" style="font-size:13px;margin-top:14px">Tarifs CSE préférentiels : pas de budget à respecter, vous économisez ${money(t.sub)} sur cette commande.</p>
     <button class="btn red block" style="margin-top:14px" data-act="checkout"${over?" disabled":""}>Valider la commande</button></aside></div>`;
 }
 function vMesCommandes(){
@@ -334,7 +331,7 @@ function vMesCommandes(){
   return `<div class="page-head"><div><h2>Mes <span>commandes</span></h2><p>Suivez l’état de chaque commande.</p></div></div>
   <div class="hero-card" style="border:1.5px solid var(--ink);margin-bottom:22px">${budgetBlock(cur)}</div>
   ${mine.length?mine.map(o=>{const t=totals(o.lines);return `<section class="order"><div class="order-head"><span class="ref">${esc(o.ref)}</span><span class="mute grow">${o.date?esc(fmtStamp(o.date)):"Importée du tableur"}</span>${pill(o.statut)}</div>
-    <table><thead><tr><th>Article</th><th class="r">Qté</th><th class="r">Total CSE</th><th class="r">Subvention</th></tr></thead><tbody>
+    <table><thead><tr><th>Article</th><th class="r">Qté</th><th class="r">Total CSE</th><th class="r">Économie</th></tr></thead><tbody>
     ${o.lines.map(l=>`<tr><td>${esc(l.nom)}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">−${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
     </tbody></table><div class="order-foot"><span><b class="num">${money(t.cse)}</b> à payer · prix public ${money(t.pub)}</span>
     ${o.statut==="pending"?`<button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button>`:""}</div></section>`;}).join("")
@@ -353,9 +350,8 @@ function vInfos(){
   const s=db.site;
   const faq=[
     ["Comment passer une commande ?","Ouvrez la boutique, ajoutez les articles au panier, puis validez. Votre commande passe en attente, puis le CSE la valide."],
-    ["Comment la subvention est-elle calculée ?","Elle correspond à la différence entre le prix public et le prix CSE, multipliée par la quantité. Elle est déduite de votre budget annuel."],
-    ["Que se passe-t-il si mon budget est dépassé ?","La commande ne peut pas être validée tant que la subvention dépasse le budget restant. Retirez des articles ou contactez le CSE."],
-    ["Puis-je annuler une commande ?","Oui, tant qu’elle est en attente. Après validation, contactez le CSE. Une commande annulée libère votre budget."],
+    ["Comment l’économie est-elle calculée ?","Elle correspond à la différence entre le prix public et le prix CSE, multipliée par la quantité. Les tarifs de la boutique sont déjà préférentiels : il n’y a pas de budget ni de plafond d’achat."],
+    ["Puis-je annuler une commande ?","Oui, tant qu’elle est en attente. Après validation, contactez le CSE. "],
     ["Où retirer ma commande ?","Au local du CSE, aux horaires de permanence, dès que le statut passe à « Prête à retirer »."],
     ["Comment demander un remboursement ?","Ouvrez la page Remboursements, choisissez « Sorties » ou « Activités sportives et culturelles (ASC) », indiquez le montant payé et la référence de votre justificatif. Le montant remboursé dépend du taux et des plafonds fixés par le CSE."]
   ];
@@ -372,8 +368,8 @@ function vAdminBord(){
   const pend=db.orders.filter(o=>o.statut==="pending"),prm=db.refunds.filter(r=>r.statut==="pending").length;
   const per={};lv.forEach(o=>o.lines.forEach(l=>{const k=l.partner||"Prestataire supprimé";per[k]=(per[k]||0)+l.pu*l.qte;}));
   const rows=Object.entries(per).sort((a,b)=>b[1]-a[1]),max=rows.length?rows[0][1]:1;
-  return `<div class="page-head"><div><h2>Tableau de <span>bord</span></h2><p>Vue d’ensemble des commandes et des budgets.</p></div></div>
-  <div class="kpis">${kpi("À traiter",pend.length,"commande"+(pend.length>1?"s":"")+" en attente · "+prm+" remboursement(s)",true)}${kpi("Montant CSE",money(all.cse),lv.length+" commande"+(lv.length>1?"s":"")+" actives")}${kpi("Subvention engagée",money(all.sub),"hors commandes annulées")}${kpi("Prestataires",db.partners.filter(p=>p.actif).length,db.users.filter(u=>u.actif&&u.role==="salarie").length+" salariés actifs")}</div>
+  return `<div class="page-head"><div><h2>Tableau de <span>bord</span></h2><p>Vue d’ensemble des commandes et des remboursements.</p></div></div>
+  <div class="kpis">${kpi("À traiter",pend.length,"commande"+(pend.length>1?"s":"")+" en attente · "+prm+" remboursement(s)",true)}${kpi("Montant CSE",money(all.cse),lv.length+" commande"+(lv.length>1?"s":"")+" actives")}${kpi("Économies des salariés",money(all.sub),"hors commandes annulées")}${kpi("Prestataires",db.partners.filter(p=>p.actif).length,db.users.filter(u=>u.actif&&u.role==="salarie").length+" salariés actifs")}</div>
   <div class="two-col"><div class="panel"><h3>Commandes à valider</h3>
   ${pend.length?`<div class="table-wrap"><table style="min-width:480px"><tbody>${pend.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span></td><td>${esc(userName(o.userId))}</td><td class="r num">${money(t.cse)}</td><td class="actions"><button class="btn red small" data-act="quick" data-id="${o.id}" data-s="validated">Valider</button> <button class="link-btn danger" data-act="quick" data-id="${o.id}" data-s="cancelled">Refuser</button></td></tr>`;}).join("")}</tbody></table></div>`:'<div class="empty">Aucune commande en attente.</div>'}</div>
   <div class="panel"><h3>Montant par prestataire</h3><div class="bars">${rows.map(r=>`<div class="bar-row"><div class="top"><span>${esc(r[0])}</span><span class="num">${money(r[1])}</span></div><div class="gauge"><i style="width:${Math.round(r[1]/max*100)}%"></i></div></div>`).join("")||'<p class="mute">Aucune commande.</p>'}</div></div></div>`;
@@ -386,7 +382,7 @@ function vAdminCommandes(){
   <div class="toolbar"><input type="search" id="oq" data-bind="oq" value="${esc(ui.oq)}" placeholder="Référence, salarié, article, prestataire" aria-label="Rechercher une commande">
   <select id="ost" data-bind="ost" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(STATUS).map(s=>`<option value="${s}"${ui.ost===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select>
   <span class="grow"></span><button class="btn ghost small" data-act="exp-csv">Exporter en CSV</button><button class="btn small" data-act="exp-pdf">Exporter en PDF</button></div>
-  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Subvention</th><th>Statut</th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Économie</th><th>Statut</th></tr></thead><tbody>
   ${list.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span><br><span class="mute">${o.date?esc(fmtStamp(o.date)):"Import tableur"}</span></td>
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
     <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span></div>`).join("")}</td>
@@ -405,16 +401,16 @@ function vAdminArticles(){
   const list=db.items.filter(i=>!ui.ap||i.partnerId===ui.ap);
   return `<div class="page-head"><div><h2>Gestion des <span>articles</span></h2><p>La subvention est la différence entre prix public et prix CSE.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un catalogue</button><button class="btn red" data-act="i-add">Ajouter un article</button></div></div>
   <div class="toolbar"><select id="ap" data-bind="ap" aria-label="Filtrer par prestataire"><option value="">Tous les prestataires</option>${db.partners.map(p=>`<option value="${p.id}"${ui.ap===p.id?" selected":""}>${esc(p.nom)}</option>`).join("")}</select></div>
-  <div class="table-wrap"><table><thead><tr><th>Article</th><th>Prestataire</th><th class="r">Prix public</th><th class="r">Prix CSE</th><th class="r">Subvention</th><th>Statut</th><th>Disponibilité</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>Article</th><th>Prestataire</th><th class="r">Prix public</th><th class="r">Prix CSE</th><th class="r">Économie</th><th>Statut</th><th>Disponibilité</th><th></th></tr></thead><tbody>
   ${list.map(i=>{const p=byId(db.partners,i.partnerId);return `<tr><td><b>${esc(i.nom)}</b></td><td>${esc(p?p.nom:"—")}</td><td class="r num">${money(i.pup)}</td><td class="r num">${money(i.pu)}</td><td class="r num sub-badge">${money(i.pup-i.pu)}</td><td><span class="pill ${i.actif?"ok":""}">${i.actif?"En vente":"Retiré"}</span></td><td><select class="st-sel" data-chg="setstock" data-id="${i.id}" aria-label="Disponibilité de ${esc(i.nom)}">${Object.keys(STOCK).map(k=>`<option value="${k}"${stockOf(i)===k?" selected":""}>${STOCK[k]}</option>`).join("")}</select></td>
   <td class="actions"><button class="link-btn" data-act="i-edit" data-id="${i.id}">Modifier</button><button class="link-btn" data-act="i-toggle" data-id="${i.id}">${i.actif?"Retirer":"Remettre"}</button><button class="link-btn danger" data-act="i-del" data-id="${i.id}">Supprimer</button></td></tr>`;}).join("")||'<tr><td colspan="8" class="empty">Aucun article.</td></tr>'}
   </tbody></table></div>`;
 }
 function vAdminSalaries(){
-  return `<div class="page-head"><div><h2>Gestion des <span>salariés</span></h2><p>Comptes de connexion et budget de subvention annuel.</p></div><button class="btn red" data-act="u-add">Ajouter un salarié</button></div>
-  <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Rôle</th><th class="r">Budget utilisé</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
+  return `<div class="page-head"><div><h2>Gestion des <span>salariés</span></h2><p>Comptes de connexion des salariés et des administrateurs.</p></div><button class="btn red" data-act="u-add">Ajouter un salarié</button></div>
+  <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Rôle</th><th class="r">Économies</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
   ${db.users.map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.actif?"":' <span class="pill bad">Désactivé</span>'}</td><td>${esc(u.email)}</td><td>${esc(u.mat||"—")}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
-  <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))+" / "+money(u.plafond)+(u.budgetSource==="bareme"?' <span class="mute" style="font-size:12px">(barème)</span>':"")}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
+  <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
   <td class="actions"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button>${u.id!==cur.id?`<button class="link-btn" data-act="u-reset" data-id="${u.id}">Réinitialiser le mot de passe</button>`:""}<button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button></td></tr>`).join("")}
   </tbody></table></div><p class="mute" style="margin-top:10px;font-size:13px">Les mots de passe sont stockés sous forme d’empreinte PBKDF2 salée, jamais en clair.</p>`;
 }
@@ -510,19 +506,18 @@ function itemForm(it,pid){
     }});
 }
 function userForm(u){
-  openForm({title:u?"Modifier le salarié":"Ajouter un salarié",values:u?{nom:u.nom,email:u.email,mat:u.mat||"",role:u.role,plafond:u.plafond,actif:u.actif,mustChange:true}:{role:"salarie",plafond:300,actif:true,mustChange:true},fields:[
+  openForm({title:u?"Modifier le salarié":"Ajouter un salarié",values:u?{nom:u.nom,email:u.email,mat:u.mat||"",role:u.role,plafond:u.plafond,actif:u.actif,mustChange:true}:{role:"salarie",actif:true,mustChange:true},fields:[
     {k:"nom",label:"Nom et prénom",req:1},
     {k:"email",label:"Adresse e-mail",req:1,ph:"prenom.nom@entreprise.fr"},
     {k:"mat",label:"Matricule",ph:"EMP003"},
     {k:"role",label:"Rôle",type:"select",options:[{v:"salarie",l:"Salarié"},{v:"admin",l:"Administrateur"}]},
-    {k:"plafond",label:"Budget de subvention boutique annuel (€)",type:"number",req:1},
     {k:"pw",label:u?"Nouveau mot de passe":"Mot de passe",type:"password",req:!u,hint:u?"Laissez vide pour le conserver.":"8 caractères minimum."},
     {k:"mustChange",label:"Demander un nouveau mot de passe à la prochaine connexion",type:"checkbox"},
     {k:"actif",label:"Compte actif",type:"checkbox"}],
     onSave(v){
       if(v.role==="salarie"&&!v.mat)return "Renseignez le matricule d’un salarié.";
       if(v.pw&&v.pw.length<8)return "Le mot de passe doit contenir au moins 8 caractères.";
-      const data={nom:v.nom,email:v.email,mat:v.mat||"",role:v.role,plafond:v.plafond||0,actif:v.actif};
+      const data={nom:v.nom,email:v.email,mat:v.mat||"",role:v.role,plafond:0,actif:v.actif};
       if(v.pw){data.pw=v.pw;data.mustChange=v.mustChange;}
       return save(u?"PUT":"POST",u?"/api/users/"+u.id:"/api/users",data,u?"Salarié modifié":"Salarié ajouté");
     }});
@@ -572,7 +567,7 @@ function vRemboursements(){
       <p class="desc">${ru.actif?`Remboursement de <b>${ru.taux} %</b> du montant payé, ${esc(capTxt(ru))}.`:"Les demandes sont fermées pour ce type de dépense."}</p>
       ${ru.annuel>0?`<div class="gauge" role="img" aria-label="${pct} % du plafond annuel utilisé"><i style="width:${pct}%"></i></div><div class="gauge-note"><span>${money(used)} accordés en ${yr}</span><span>reste ${money(Math.max(0,ru.annuel-used))}</span></div>`:""}</article>`;}).join("");
   return `<div class="page-head"><div><h2>Mes <span>remboursements</span></h2><p>Sorties et ASC (activités sportives et culturelles) : demandez le remboursement d’une partie de la dépense.</p></div><button class="btn red" data-act="r-new">Nouvelle demande</button></div>
-  <div class="contact-box" style="margin-bottom:20px;gap:4px"><b>Des plafonds distincts de la boutique</b><span class="mute">Les remboursements ne sont pas pris sur votre budget de subvention de la boutique : les achats boutique ne les consomment pas, et inversement. Les sorties et les ASC ont chacune leur propre plafond annuel.</span></div>
+  <div class="contact-box" style="margin-bottom:20px;gap:4px"><b>Des plafonds propres aux remboursements</b><span class="mute">Chaque type de dépense a son plafond annuel : les sorties d’un côté, les ASC (activités sportives et culturelles) de l’autre. Ils n’ont aucun lien avec les achats de la boutique, dont les tarifs sont déjà préférentiels.</span></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:26px">${cards}</div>
   <div class="table-wrap"><table style="min-width:760px"><thead><tr><th>Référence</th><th>Dépense</th><th class="r">Montant payé</th><th class="r">Remboursement</th><th>Statut</th><th></th></tr></thead><tbody>
   ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.justif||(r.files||[]).length?`<div style="margin-top:4px;font-size:13px">${r.justif?`<span class="mute">Justificatif : ${esc(r.justif)}</span><br>`:""}${fileLinks(r,true)}</div>`:""}</td>
@@ -1104,29 +1099,7 @@ function openViewer(url,name,mime){
   const body=pdf?`<iframe class="viewer" src="${esc(url)}" title="${esc(name)}"></iframe>`:`<div class="viewer img"><img src="${esc(url)}" alt="${esc(name)}"></div>`;
   openModal(`<h3 id="modal-title">${esc(name)}</h3>${body}<div class="row-actions"><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a><button class="btn red" data-close>Fermer</button></div>${pdf?'<p class="mute" style="font-size:13px;margin-top:8px">Si le document ne s’affiche pas (certains téléphones n’affichent que la première page), utilisez « Ouvrir dans un nouvel onglet ».</p>':""}`,true);
 }
-function estBlock(d){
-  const e=d.estimation;
-  if(!e)return `<p class="mute">Le budget sera calculé dès que votre situation et votre classification seront renseignées, selon le barème du CSE.</p>`;
-  return `<div class="table-wrap"><table style="min-width:320px"><tbody>
-  <tr><td>Budget de base (${esc(kg(d.classif))})</td><td class="r num">${money(e.base)}</td></tr>
-  ${e.couple?`<tr><td>Supplément couple</td><td class="r num">${money(e.couple)}</td></tr>`:""}
-  ${d.enfants?`<tr><td>Enfants à charge (${d.enfants}${e.enfants?"":" · non pris en compte"})</td><td class="r num">${money(e.enfants)}</td></tr>`:""}
-  <tr><td><b>Budget annuel selon le barème</b></td><td class="r num"><b>${money(e.total)}</b></td></tr></tbody></table></div>`;
-}
-function vDroits(){
-  const u=cur,d=u.droits||{requis:[],docs:[]},et=ETAT[d.etat]||ETAT.incomplete,decl=!!(d.situation&&d.classif);
-  const rows=d.requis.map(q=>{
-    const docs=d.docs.filter(x=>x.kind===q.kind);
-    return `<div class="panel" style="margin-bottom:12px"><h3>${esc(q.label)} ${dpill(q.statut)}</h3><p class="hint">${esc(KIND_HELP[q.kind])}</p>
-    ${docs.map(x=>`<div style="margin:6px 0">${viewBtn("/api/dfiles/"+x.id,x)} ${dpill(x.statut)}${x.note?` <span class="mute">— ${esc(x.note)}</span>`:""}${x.statut!=="validated"?` <button class="link-btn danger" data-act="d-del" data-id="${x.id}" aria-label="Retirer ${esc(x.name)}">×</button>`:""}</div>`).join("")}
-    ${docs.length<4?dzHtml({accept:"application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png",multiple:true,cls:"dz-direct",attrs:`data-dz="d-up" data-k="${q.kind}"`,title:"Déposez vos justificatifs ici",hint:"PDF, JPEG ou PNG · 5 Mo maximum · "+(4-docs.length)+" fichier"+(4-docs.length>1?"s":"")+" possible"+(4-docs.length>1?"s":"")}):""}</div>`;}).join("");
-  return `<div class="page-head"><div><h2>Mes <span>droits</span></h2><p>Votre situation et vos justificatifs déterminent votre budget de subvention annuel.</p></div><button class="btn red" data-act="d-decl">${decl?"Modifier ma situation":"Renseigner ma situation"}</button></div>
-  <div class="panel" style="margin-bottom:16px"><h3>Ma déclaration <span class="pill ${et[0]}">${et[1]}</span></h3>
-  ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
-  ${estBlock(d)}
-  <p class="mute" style="font-size:13px">${d.etat==="validated"?"Votre budget actuel est celui du barème.":"Tant que le dossier n’est pas validé, votre budget reste celui fixé provisoirement par le CSE : "+money(u.plafondManuel)+"."}${db.bareme.requireDossier&&d.etat!=="validated"?" <b>Les commandes et remboursements sont bloqués tant que le dossier n’est pas validé.</b>":""}</p></div>
-  ${decl?`<div class="section-title"><h3>Justificatifs à fournir</h3></div>${rows}`:""}`;
-}
+function estBlock(d){return "";}
 function declForm(u,d,adminMode){
   const dd=d||{};
   openForm({title:adminMode?"Droits de "+u.nom:"Ma situation",values:{situation:dd.situation||"seul",enfants:dd.enfants||0,classif:dd.classif||""},fields:[
@@ -1150,49 +1123,30 @@ async function uploadDroits(kind,f){
 }
 function bannerDroits(){
   if(isAdmin()||!cur.droits||cur.droits.etat==="validated")return "";
-  const d=cur.droits,t=d.etat==="pending"?"Votre dossier de droits est en cours de vérification par le CSE.":"Complétez votre dossier de droits (situation et justificatifs) pour que votre budget soit calculé.";
+  const d=cur.droits,t=d.etat==="pending"?"Votre dossier de droits est en cours de vérification par le CSE.":"Complétez votre dossier de droits (situation et justificatifs) pour que vos droits (chèques-vacances) soient calculés.";
   return `<div class="error" style="background:var(--soft);border-color:var(--line);color:var(--ink);margin-bottom:14px">${t} <a href="#droits">Mes droits</a></div>`;
 }
 function vAdminDroits(){
   const b=db.bareme,sal=db.users.filter(u=>u.role==="salarie");
   const queue=sal.filter(u=>u.droits&&u.droits.docs.length);
   const todo=sal.filter(u=>u.droits&&u.droits.etat!=="validated");
-  return `<div class="page-head"><div><h2>Droits et <span>barème</span></h2><p>Vérifiez les justificatifs et fixez le budget annuel selon la classification et la situation familiale.</p></div><button class="btn red" data-act="b-edit">Modifier le barème</button></div>
-  <div class="panel" style="margin-bottom:16px"><h3>Barème annuel</h3>
-  <div class="table-wrap"><table style="min-width:380px"><thead><tr><th>Classification (métallurgie)</th><th class="r">Budget de base</th></tr></thead><tbody>
-  ${b.tiers.map(t=>`<tr><td>Classes ${t.cmin} à ${t.cmax}</td><td class="r num">${money(t.base)}</td></tr>`).join("")}
-  <tr><td>Supplément couple (marié, pacsé, concubin)</td><td class="r num">+ ${money(b.couple)}</td></tr>
-  <tr><td>Par enfant à charge (jusqu’à ${b.enfantMax})</td><td class="r num">+ ${money(b.enfant)}</td></tr></tbody></table></div>
-  <p class="mute" style="font-size:13px">Dossier obligatoire pour commander ou demander un remboursement : <b>${b.requireDossier?"oui":"non"}</b>. Les montants sont à ajuster selon la décision du CSE.</p></div>
+  return `<div class="page-head"><div><h2>Droits et <span>justificatifs</span></h2><p>Vérifiez les justificatifs des salariés. Les tarifs de la boutique sont préférentiels : il n’y a pas de budget à fixer.</p></div><button class="btn ghost" data-act="b-edit">Paramètres du dossier</button></div>
+  <p class="mute" style="margin-bottom:12px">Dossier obligatoire pour commander ou demander un remboursement : <b>${b.requireDossier?"oui":"non"}</b>.</p>
   <div class="section-title"><h3>Dossiers des salariés (${todo.length} à traiter)</h3></div>
-  <div class="table-wrap"><table><thead><tr><th>Salarié</th><th>Déclaration</th><th>Justificatifs</th><th>État</th><th class="r">Budget</th><th></th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>Salarié</th><th>Déclaration</th><th>Justificatifs</th><th>État</th><th></th></tr></thead><tbody>
   ${sal.map(u=>{const d=u.droits||{requis:[],docs:[]},et=ETAT[d.etat]||ETAT.incomplete;
     return `<tr><td><b>${esc(u.nom)}</b><br><span class="mute">${esc(u.mat||"")}</span></td>
     <td>${d.situation?esc(SIT[d.situation])+" · "+d.enfants+" enf.<br>Classif. <b>"+esc(d.classif)+"</b>":'<span class="mute">Non renseignée</span>'}</td>
     <td>${d.docs.map(x=>`<div style="margin-bottom:4px">${esc(({famille:"Famille",domicile:"Domicile",paie:"Paie"})[x.kind])} : ${viewBtn("/api/dfiles/"+x.id,x)} ${dpill(x.statut)}${x.statut!=="validated"?` <button class="link-btn" data-act="d-ok" data-id="${x.id}">Valider</button>`:""}${x.statut!=="refused"?` <button class="link-btn danger" data-act="d-no" data-id="${x.id}">Refuser</button>`:""}${x.note?`<br><span class="mute">${esc(x.note)}</span>`:""}</div>`).join("")||'<span class="mute">Aucun</span>'}</td>
     <td><span class="pill ${et[0]}">${et[1]}</span></td>
-    <td class="r num">${money(u.plafond)}<br><span class="mute" style="font-size:12px">${u.budgetSource==="bareme"?"barème":"provisoire"}</span></td>
-    <td class="actions"><button class="link-btn" data-act="d-set" data-id="${u.id}">Modifier</button></td></tr>`;}).join("")||'<tr><td colspan="6" class="empty">Aucun salarié.</td></tr>'}
+    <td class="actions"><button class="link-btn" data-act="d-set" data-id="${u.id}">Modifier</button></td></tr>`;}).join("")||'<tr><td colspan="5" class="empty">Aucun salarié.</td></tr>'}
   </tbody></table></div>`;
 }
 function baremeForm(){
   const b=db.bareme;
-  const tiers=b.tiers.map(t=>`${t.cmin}-${t.cmax}:${t.base}`).join("\n");
-  openForm({title:"Barème des subventions",values:{tiers,couple:b.couple,enfant:b.enfant,enfantMax:b.enfantMax,requireDossier:b.requireDossier},fields:[
-    {k:"tiers",label:"Tranches de classes (une par ligne)",type:"textarea",req:1,hint:"Format « classe min - classe max : montant en € ». Ex. 1-6:300 puis 7-10:250. Les classes vont de 1 à 18."},
-    {k:"couple",label:"Supplément couple (€)",type:"number",req:1},
-    {k:"enfant",label:"Supplément par enfant (€)",type:"number",req:1},
-    {k:"enfantMax",label:"Enfants pris en compte (maximum)",type:"number",req:1},
+  openForm({title:"Paramètres du dossier",values:{requireDossier:b.requireDossier},fields:[
     {k:"requireDossier",label:"Dossier validé obligatoire pour commander et demander un remboursement",type:"checkbox"}],
-    onSave(v){
-      const tl=[];
-      for(const ln of v.tiers.split(/\n/).map(x=>x.trim()).filter(Boolean)){
-        const m=/^(\d{1,2})\s*-\s*(\d{1,2})\s*:\s*([\d.,]+)$/.exec(ln);
-        if(!m)return "Ligne invalide : « "+ln+" ». Format attendu : 1-6:300";
-        tl.push({cmin:+m[1],cmax:+m[2],base:parseFloat(m[3].replace(",","."))});
-      }
-      return save("PUT","/api/bareme",{tiers:tl,couple:v.couple,enfant:v.enfant,enfantMax:Math.round(v.enfantMax),requireDossier:v.requireDossier},"Barème enregistré");
-    }});
+    onSave(v){return save("PUT","/api/bareme",{tiers:b.tiers,couple:b.couple,enfant:b.enfant,enfantMax:b.enfantMax,requireDossier:v.requireDossier},"Paramètres enregistrés");}});
 }
 function reviewForm(id,ok){
   const f=db.users.flatMap(u=>(u.droits?u.droits.docs:[])).find(x=>x.id===id);
@@ -1220,7 +1174,7 @@ function vCheques(){
   <div class="panel" style="margin-bottom:16px"><h3>Votre offre ${cv.year} ${cvpill(o.choix)}</h3>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:10px 0">${kpi("Votre droit",money(o.total),"en chèques-vacances")}${kpi("Pris en charge par le CSE",money(o.charge),o.pct+" %")}${kpi("Reste à payer",money(o.payer),"par vous",true)}</div>
   ${b&&o.choix!=="delivered"?`<p class="mute" style="font-size:13px">Calcul : classification ${esc(cur.droits.classif)} → ${money(b.base)}${b.couple?" + "+money(b.couple)+" (couple)":""}${b.kids?" + "+money(b.kids)+" (enfants)":""}. Prise en charge : ${b.pBase} %${b.pCouple?" + "+b.pCouple+" points":""}${b.pKids?" + "+b.pKids+" points":""}, plafonnée à ${cv.maxPct} %.</p>`:""}
-  <p style="margin:10px 0"><b>Sans obligation d’achat</b> : vous choisissez d’en bénéficier ou non. Cette offre est indépendante de votre budget de subvention, des remboursements et des activités.</p>
+  <p style="margin:10px 0"><b>Sans obligation d’achat</b> : vous choisissez d’en bénéficier ou non. Cette offre est indépendante des remboursements et des activités.</p>
   ${prov?`<p class="mute" style="font-size:13px">Montant provisoire, confirmé à la remise une fois votre dossier de droits validé. <a href="#droits">Mes droits</a></p>`:""}
   ${o.choix==="delivered"?`<p class="mute">Chèques-vacances remis.</p>`:`<div class="row-actions">
     ${o.choix!=="wanted"&&cv.actif?`<button class="btn red" data-act="cv-yes">Je souhaite en bénéficier (${money(o.payer)})</button>`:""}
@@ -1368,13 +1322,11 @@ const A={
   checkout(){
     if(cartBlocked().length){toast("Retirez d’abord les articles indisponibles");return;}
     const lines=cartLines();if(!lines.length)return;
-    const t=totals(lines),left=cur.plafond-usedBy(cur.id);
-    if(t.sub>left+0.001){toast("Budget de subvention insuffisant");return;}
     api("POST","/api/orders",{lines:lines.map(l=>({itemId:l.itemId,qte:l.qte}))}).then(async o=>{
       cart=[];saveCart();await reload();renderChrome();toast("Commande "+o.ref+" envoyée au CSE");go("commandes");
     }).catch(async e=>{toast(e.message);try{await reload();renderChrome();refresh();}catch(x){}});
   },
-  cancel(d){openConfirm("Annuler cette commande ? Votre budget de subvention sera libéré.","Annuler la commande",()=>{act("PATCH","/api/orders/"+d.id,{statut:"cancelled"},"Commande annulée");});},
+  cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{act("PATCH","/api/orders/"+d.id,{statut:"cancelled"},"Commande annulée");});},
   quick(d){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{statut:d.s},"Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());},
   "p-add"(){partnerForm();},
   "p-edit"(d){partnerForm(byId(db.partners,d.id));},

@@ -132,3 +132,7 @@ Comptes d’essai (affichés sur l’écran de connexion) : `admin@cse.test` / `
 - **Import de catalogue** (Administration → Articles → « Importer un catalogue ») : déposez un fichier **CSV** ou **Excel (.xlsx, première feuille)** ; un aperçu indique ce qui sera ajouté ou mis à jour avant validation. Le format ancien `.xls` n’est pas lu : l’enregistrer en `.xlsx` ou CSV. Un **PDF** déposé au même endroit est rattaché au prestataire choisi.
 - **Catalogue PDF d’un prestataire** : « Catalogue PDF » sur la carte du prestataire (administrateur) ; les salariés le consultent dans le site (« Consulter le catalogue PDF ») sans quitter la page. Stockage côté serveur dans la table `catalogs`, 5 Mo maximum.
 - **Affichage adapté** : grilles fluides, tableaux transformés en fiches sur téléphone (aucun défilement horizontal), fenêtres en panneau plein écran en bas, champs à 16 px (pas de zoom automatique sur iPhone), zones tactiles de 44 px, marges de sécurité des écrans à encoche. Vérifié de 320 à 1440 px de large.
+
+## Pas de budget boutique
+
+Les tarifs de la boutique sont déjà préférentiels : **aucun budget ni plafond d’achat** n’est appliqué aux commandes. La page d’accueil affiche les économies réalisées (différence prix public / prix CSE). Les remboursements ont leurs propres plafonds, par type de dépense (Sorties, ASC), sans lien avec la boutique. La page « Droits » sert à valider la situation et les justificatifs (utilisés pour les chèques-vacances) ; l’option « dossier obligatoire » reste disponible.

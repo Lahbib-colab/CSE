@@ -906,9 +906,6 @@ def create_order(ctx):
             rows.append((it, q))
         sub = sum((it["pup_c"] - it["pu_c"]) * q for it, q in rows)
         check_dossier(conn, u)
-        left = budget_c(conn, u)[0] - used_budget_c(conn, u["id"], year)
-        if sub > left:
-            raise ApiError(409, "Budget de subvention insuffisant : il vous reste %.2f €, cette commande en demande %.2f €." % (max(left, 0) / 100, sub / 100))
         oid, ref = new_id(), next_ref(conn, "orders", "CSE")
         conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (oid, ref, u["id"], "pending", now_iso(), year))
         for it, q in rows:

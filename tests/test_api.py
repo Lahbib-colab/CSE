@@ -195,18 +195,12 @@ class ApiTests(unittest.TestCase):
         st, r = a.call("POST", "/api/users", {"email": "budget@cse.test", "nom": "Budget Test", "mat": "EMP901", "role": "salarie", "plafond": 20, "mustChange": False, "pw": "Budget1234"})
         self.assertEqual(st, 200, r)
         c = self.sal("budget@cse.test", "Budget1234")
-        # 1 ballotin = 12 € de subvention ; 2 = 24 € > 20 €
-        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 2}]})
-        self.assertEqual(st, 409, r)
-        self.assertIn("Budget", r["error"])
-        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 1}]})
-        self.assertEqual(st, 200, r)
-        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 1}]})
-        self.assertEqual(st, 409)  # 12 + 12 > 20
-        # annulation libère le budget
+        # tarifs déjà préférentiels : aucun plafond d'achat (ancien budget 20 € ignoré)
+        for q in (2, 1, 5):
+            st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": q}]})
+            self.assertEqual(st, 200, r)
         oid = c.call("GET", "/api/bootstrap")[1]["db"]["orders"][0]["id"]
         self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 200)
-        self.assertEqual(c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 1}]})[0], 200)
         # le salarié ne peut pas valider lui-même
         oid = c.call("GET", "/api/bootstrap")[1]["db"]["orders"][-1]["id"]
         self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "validated"})[0], 403)
@@ -502,8 +496,6 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(me["droits"]["etat"], "incomplete")
         self.assertEqual(c.call("DELETE", "/api/dfiles/" + r1["id"])[0], 200)
         st, r1 = self._updroit(c, "famille", pdf, "livret2.pdf")
-        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ballotin", "qte": 5}]})
-        self.assertEqual(st, 409, r)
         # validation des deux : budget issu du barème (classe 6 -> 300 + couple 100 + 2 x 75 = 550)
         self.assertEqual(a.call("PUT", "/api/dfiles/" + r1["id"] + "/review", {"statut": "validated"})[0], 200)
         self.assertEqual(a.call("PUT", "/api/dfiles/" + r2["id"] + "/review", {"statut": "validated"})[0], 200)

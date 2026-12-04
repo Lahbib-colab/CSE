@@ -53,7 +53,7 @@ def seed_demo(conn):
     news = [
         ("Commandes groupées de fin d’année ouvertes", "2026-11-18", "Commandez vos chocolats et coffrets dans la boutique. Le retrait se fait au local du CSE une fois la commande validée."),
         ("Nouveau partenaire : billetterie UGC", "2026-11-10", "Les places de cinéma UGC sont disponibles au tarif CSE dans la boutique, à l’unité ou par lot de cinq."),
-        ("Votre budget de subvention annuel", "2026-09-01", "Chaque salarié dispose d’un budget de subvention annuel, affiché sur la page d’accueil. Il baisse à chaque commande non annulée."),
+        ("Des tarifs déjà préférentiels", "2026-09-01", "Les articles de la boutique sont proposés au tarif CSE, sans plafond d’achat. Vos économies sont affichées sur la page d’accueil."),
     ]
     for i, (t, d, x) in enumerate(news, 1):
         conn.execute("INSERT INTO news VALUES (?,?,?,?,?)", (new_id(), t, d, x, i))
@@ -65,7 +65,7 @@ def seed_demo(conn):
     for i, (t, d, l, x) in enumerate(events, 1):
         conn.execute("INSERT INTO events VALUES (?,?,?,?,?,?)", (new_id(), t, d, l, x, i))
     docs = [
-        ("Règlement des prestations du CSE", "Conditions d’accès, budget de subvention et modalités de commande."),
+        ("Règlement des prestations du CSE", "Conditions d’accès, tarifs préférentiels et modalités de commande."),
         ("Compte rendu de la dernière réunion", "Décisions et budgets votés."),
         ("Formulaire de demande de subvention", "À remettre au secrétariat du CSE."),
     ]
