@@ -136,3 +136,9 @@ Comptes d’essai (affichés sur l’écran de connexion) : `admin@cse.test` / `
 ## Pas de budget boutique
 
 Les tarifs de la boutique sont déjà préférentiels : **aucun budget ni plafond d’achat** n’est appliqué aux commandes. La page d’accueil affiche les économies réalisées (différence prix public / prix CSE). Les remboursements ont leurs propres plafonds, par type de dépense (Sorties, ASC), sans lien avec la boutique. La page « Droits » sert à valider la situation et les justificatifs (utilisés pour les chèques-vacances) ; l’option « dossier obligatoire » reste disponible.
+
+## Assistant du CSE (chat)
+
+Une bulle « Assistant » est disponible pour les salariés sur toutes les pages. Elle répond **immédiatement**, avec les données réelles du site, aux questions sur les horaires de permanence et coordonnées (page « Contenu »), les chèques-vacances (barème et offre du salarié), les remboursements (taux, plafonds, reste disponible), les droits et justificatifs demandés, la boutique, les prestataires/catalogues et l’agenda. Les réponses sont des règles par mots-clés : aucun service externe n’est appelé.
+
+Pour toute autre question, « Contacter un membre du CSE » envoie un message (5 en attente au maximum par salarié) : les administrateurs le voient dans **Salariés › Messages** (compteur des nouveaux), répondent ou le marquent traité, et la réponse s’affiche chez le salarié dans « Mes messages » de l’assistant (pastille sur la bulle).

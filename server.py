@@ -84,6 +84,10 @@ CREATE TABLE IF NOT EXISTS cv_requests (
   id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id),
   epargne_c INTEGER NOT NULL, abond_c INTEGER NOT NULL, total_c INTEGER NOT NULL, pct INTEGER NOT NULL,
   statut TEXT NOT NULL, reponse TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, year INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sujet TEXT NOT NULL, texte TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'new', reponse TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL, answered TEXT);
 CREATE TABLE IF NOT EXISTS images (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created TEXT NOT NULL,
   UNIQUE(kind, owner_id));
@@ -822,6 +826,7 @@ def bootstrap(ctx):
     d["events"] = [{"id": r["id"], "titre": r["titre"], "date": r["date"], "lieu": r["lieu"], "texte": r["texte"]} for r in conn.execute("SELECT * FROM events ORDER BY seq")]
     d["docs"] = [{"id": r["id"], "titre": r["titre"], "desc": r["descr"], "url": r["url"]} for r in conn.execute("SELECT * FROM docs ORDER BY seq")]
     d["site"] = site_out(conn)
+    d["messages"] = [msg_out(r) for r in conn.execute("SELECT * FROM messages" + ("" if admin else " WHERE user_id=?") + " ORDER BY created DESC LIMIT 200", () if admin else (u["id"],))]
     d["refundRules"] = rules_out(conn)
     cv = load_cv(conn)
     d["cv"] = cv_out(cv)
@@ -900,6 +905,40 @@ def used_budget_c(conn, user_id, year):
     return conn.execute(
         "SELECT COALESCE(SUM((l.pup_c-l.pu_c)*l.qte),0) FROM order_lines l JOIN orders o ON o.id=l.order_id "
         "WHERE o.user_id=? AND o.statut!='cancelled' AND o.year=?", (user_id, year)).fetchone()[0]
+
+
+def msg_out(r):
+    return {"id": r["id"], "ref": r["ref"], "userId": r["user_id"], "sujet": r["sujet"], "texte": r["texte"], "statut": r["statut"],
+            "reponse": r["reponse"], "created": r["created"], "answered": r["answered"]}
+
+
+def create_message(ctx):
+    """Message d'un salarié à l'équipe du CSE (depuis l'assistant)."""
+    u = ctx.user
+    if u["role"] != "salarie":
+        raise ApiError(403, "Réservé aux salariés.")
+    sujet = v_str(ctx.body, "sujet", "Sujet", 120, True)
+    texte = v_str(ctx.body, "texte", "Message", 1000, True)
+    with tx(ctx.conn) as conn:
+        if conn.execute("SELECT COUNT(*) FROM messages WHERE user_id=? AND statut='new'", (u["id"],)).fetchone()[0] >= 5:
+            raise ApiError(409, "Vous avez déjà 5 messages en attente de réponse : patientez avant d’en envoyer un autre.")
+        mid, ref = new_id(), next_ref(conn, "messages", "MSG")
+        conn.execute("INSERT INTO messages(id,ref,user_id,sujet,texte,statut,reponse,created,answered) VALUES (?,?,?,?,?,'new','',?,NULL)",
+                     (mid, ref, u["id"], sujet, texte, now_iso()))
+    return {"id": mid, "ref": ref}
+
+
+def answer_message(ctx, mid):
+    b = ctx.body
+    st = b.get("statut", "done")
+    if st not in ("new", "done"):
+        raise ApiError(400, "Statut inconnu.")
+    reponse = v_str(b, "reponse", "Réponse", 1000)
+    with tx(ctx.conn) as conn:
+        if not conn.execute("SELECT 1 FROM messages WHERE id=?", (mid,)).fetchone():
+            raise ApiError(404, "Message introuvable.")
+        conn.execute("UPDATE messages SET statut=?, reponse=?, answered=? WHERE id=?", (st, reponse, now_iso() if st == "done" else None, mid))
+    return {"ok": True}
 
 
 def next_ref(conn, table, prefix):
@@ -1566,6 +1605,8 @@ route("PUT", r"/api/dfiles/([0-9a-f]+)/review", review_droits_file, "admin")
 route("PUT", r"/api/users/([0-9a-f]+)/droits", admin_set_droits, "admin")
 route("PUT", r"/api/bareme", put_bareme, "admin")
 route("POST", r"/api/refunds", create_refund, "user")
+route("POST", r"/api/messages", create_message, "user")
+route("PUT", r"/api/messages/([0-9a-f]+)", answer_message, "admin")
 route("POST", r"/api/refunds/([0-9a-f]+)/cancel", cancel_refund, "user")
 route("POST", r"/api/refunds/([0-9a-f]+)/files", upload_file, "user")
 route("GET", r"/api/files/([0-9a-f]+)", get_file, "user")

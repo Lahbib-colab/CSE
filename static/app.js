@@ -174,11 +174,12 @@ const ROUTES={
   "admin-droits":{fn:()=>vAdminDroits(),admin:true},
   "admin-cheques":{fn:()=>vAdminCheques(),admin:true},
   "admin-contenu":{fn:()=>vAdminContenu(),admin:true},
-  "admin-connexions":{fn:()=>vAdminConnexions(),admin:true}
+  "admin-connexions":{fn:()=>vAdminConnexions(),admin:true},
+  "admin-messages":{fn:()=>vAdminMessages(),admin:true}
 };
 const NAV=[["accueil","Accueil"],["partenaires","Partenaires"],["boutique","Boutique"],["actualites","Actualités et agenda"],["infos","Infos et contact"]];
 const NAV_SAL=[["commandes","Mes commandes"],["remboursements","Remboursements"],["cheques","Chèques-vacances"],["droits","Mes droits"]];
-const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits"],["admin-cheques","Chèques-vacances"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"]];
+const NAV_ADM=[["admin-bord","Tableau de bord"],["admin-commandes","Commandes"],["admin-remboursements","Remboursements"],["admin-prestataires","Prestataires"],["admin-articles","Articles"],["admin-salaries","Salariés"],["admin-droits","Droits"],["admin-cheques","Chèques-vacances"],["admin-contenu","Contenu du site"],["admin-connexions","Connexions"],["admin-messages","Messages"]];
 let curRoute="accueil";
 function route(scroll){
   if(!cur)return;
@@ -212,6 +213,7 @@ function renderChrome(){
   $("nav-admin-wrap").hidden=!adm;
   $("nav-admin").innerHTML=nv.admin;
   const s=db.site;
+  botMount();
   $("foot").innerHTML=`<span><b>${esc(s.nom)}</b></span><span>${esc(s.adresse)}</span><span>${esc(s.email)} · ${esc(s.tel)}</span><span>${esc(s.permanence)}</span>`;
 }
 
@@ -1262,13 +1264,13 @@ function cvForm(){
 const ICONS={"home": "<path d=\"M3 11l9-8 9 8\"/><path d=\"M5 10v10h14V10\"/>", "handshake": "<path d=\"M3 21V8l9-5 9 5v13\"/><path d=\"M9 21v-7h6v7\"/>", "bag": "<path d=\"M6 7h12l1 14H5L6 7z\"/><path d=\"M9 7a3 3 0 016 0\"/>", "news": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"17\" rx=\"2\"/><path d=\"M3 9h18M8 2v4M16 2v4\"/>", "info": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7.5v.5\"/>", "box": "<path d=\"M21 8l-9-5-9 5 9 5 9-5z\"/><path d=\"M3 8v8l9 5 9-5V8M12 13v8\"/>", "euro": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M15.5 9a4 4 0 100 6M7.5 11h5M7.5 13.5h5\"/>", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4\"/>", "shield": "<path d=\"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z\"/><path d=\"M9 12l2 2 4-4\"/>", "grid": "<rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1\"/>", "store": "<path d=\"M3 9l1.5-5h15L21 9\"/><path d=\"M3 9a3 3 0 006 0 3 3 0 006 0 3 3 0 006 0\"/><path d=\"M5 12v8h14v-8\"/>", "tag": "<path d=\"M3 12V4h8l10 10-8 8L3 12z\"/><circle cx=\"7.5\" cy=\"8.5\" r=\"1\"/>", "users": "<circle cx=\"9\" cy=\"8\" r=\"3.5\"/><path d=\"M2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6\"/><path d=\"M16 4.5a3.5 3.5 0 010 7M18 14.5c2 .6 3.3 2.4 3.5 5.5\"/>", "edit": "<path d=\"M4 20h4L19 9l-4-4L4 16v4z\"/><path d=\"M13.5 6.5l4 4\"/>", "layers": "<path d=\"M12 3l9 5-9 5-9-5 9-5z\"/><path d=\"M3 13l9 5 9-5\"/>", "clock": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "moon": "<path d=\"M20 14.5A8.5 8.5 0 019.5 4 8.5 8.5 0 1020 14.5z\"/>", "plus": "<path d=\"M12 5v14M5 12h14\"/>", "trash": "<path d=\"M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3\"/>", "check": "<path d=\"M5 12.5l4.5 4.5L19 7\"/>", "x": "<path d=\"M6 6l12 12M18 6L6 18\"/>", "download": "<path d=\"M12 3v12M7 10l5 5 5-5M4 20h16\"/>", "upload": "<path d=\"M12 16V4M7 9l5-5 5 5M4 20h16\"/>", "eye": "<path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "key": "<circle cx=\"8\" cy=\"15\" r=\"4\"/><path d=\"M11 12l9-9M16 7l3 3\"/>", "logout": "<path d=\"M9 4H5a1 1 0 00-1 1v14a1 1 0 001 1h4M15 8l4 4-4 4M19 12H9\"/>", "login": "<path d=\"M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4M10 8l-4 4 4 4M6 12h10\" transform=\"translate(24 0) scale(-1 1)\"/>", "cart": "<circle cx=\"9\" cy=\"20\" r=\"1.5\"/><circle cx=\"18\" cy=\"20\" r=\"1.5\"/><path d=\"M2 3h3l2.5 12h11L21 7H6\"/>", "menu": "<path d=\"M4 6h16M4 12h16M4 18h16\"/>", "print": "<path d=\"M7 9V3h10v6M7 17H4v-7h16v7h-3\"/><rect x=\"7\" y=\"14\" width=\"10\" height=\"7\"/>", "image": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><circle cx=\"9\" cy=\"10\" r=\"1.5\"/><path d=\"M21 16l-5-5-9 9\"/>"};
 const ico=n=>ICONS[n]?`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`:"";
 const NAV_ICON={accueil:"home",partenaires:"handshake",boutique:"bag",actualites:"news",infos:"info",commandes:"box",remboursements:"euro",cheques:"sun",droits:"shield",
-  "admin-bord":"grid","admin-commandes":"box","admin-remboursements":"euro","admin-prestataires":"store","admin-articles":"tag","admin-salaries":"users","admin-droits":"shield","admin-cheques":"sun","admin-contenu":"edit","admin-connexions":"clock"};
-const NAV_GROUPS=[["Gestion",["admin-bord","admin-commandes","admin-remboursements"]],["Catalogue",["admin-prestataires","admin-articles"]],["Salariés",["admin-salaries","admin-droits","admin-cheques"]],["Site",["admin-contenu","admin-connexions"]]];
+  "admin-bord":"grid","admin-commandes":"box","admin-remboursements":"euro","admin-prestataires":"store","admin-articles":"tag","admin-salaries":"users","admin-droits":"shield","admin-cheques":"sun","admin-contenu":"edit","admin-connexions":"clock","admin-messages":"chat"};
+const NAV_GROUPS=[["Gestion",["admin-bord","admin-commandes","admin-remboursements"]],["Catalogue",["admin-prestataires","admin-articles"]],["Salariés",["admin-salaries","admin-droits","admin-cheques","admin-messages"]],["Site",["admin-contenu","admin-connexions"]]];
 const NAV_SHORT={"admin-contenu":"Contenu","admin-connexions":"Connexions"};
 function navHtml(adm){
   const link=(k,l)=>`<a href="#${k}"${k===curRoute?' aria-current="page"':""}>${ico(NAV_ICON[k])}<span>${esc(l)}</span></a>`;
   const main=NAV.concat(adm?[]:NAV_SAL).map(x=>link(x[0],x[1])).join("");
-  const label=k=>{const x=NAV_ADM.find(y=>y[0]===k);return NAV_SHORT[k]||(x?x[1]:k);};
+  const label=k=>{const x=NAV_ADM.find(y=>y[0]===k);if(k==="admin-messages"){const n=botAll().filter(m=>m.statut==="new").length;return "Messages"+(n?" ("+n+")":"");}return NAV_SHORT[k]||(x?x[1]:k);};
   const admin=adm?NAV_GROUPS.map(g=>`<div class="nav-group"><span class="nav-gl">${g[0]}</span>${g[1].map(k=>link(k,label(k))).join("")}</div>`).join(""):"";
   return {main,admin};
 }
@@ -1474,6 +1476,168 @@ $("setup-form").addEventListener("submit",async e=>{
   }catch(x){fail(x.message);}
   btn.disabled=false;
 });
+
+/* ================= Assistant du CSE (réponses automatiques + message à un membre du CSE) ================= */
+ICONS.chat='<path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/><path d="M8.5 11h7M8.5 14h4"/>';
+ICONS.send='<path d="M4 12l16-8-6 16-3-7-7-1z"/>';
+ICONS.person='<circle cx="12" cy="8" r="4"/><path d="M4 21c.7-4.5 4-7 8-7s7.3 2.5 8 7"/>';
+const botAll=()=>db.messages||db.msgs||[];
+const botMine=()=>botAll().filter(m=>cur&&m.userId===cur.id).slice().sort((a,b)=>String(b.created).localeCompare(String(a.created)));
+var botSt={uid:null,open:false,log:[],ready:false};
+const botNorm=s=>" "+String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[’'`-]/g," ").replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim()+" ";
+const botSeenKey=()=>"cse_botseen_"+(cur?cur.id:"");
+const botSeen=()=>{try{return localStorage.getItem(botSeenKey())||"";}catch(e){return "";}};
+const botUnseen=()=>{const s=botSeen();return botMine().filter(m=>m.reponse&&String(m.answered||m.created)>s).length;};
+const botMarkSeen=()=>{try{localStorage.setItem(botSeenKey(),new Date().toISOString());}catch(e){}};
+const BOT_ST={new:["","Envoyé"],done:["ok","Traité"]};
+const botLink=(h,l)=>`<a href="#${h}" data-bot-go="${h}">${esc(l)}</a>`;
+function botDroits(){try{return typeof droitsInfo==="function"?droitsInfo(cur):cur.droits;}catch(e){return null;}}
+function botOffer(){try{return typeof myOffer==="function"?myOffer():null;}catch(e){return null;}}
+const botSite=()=>db.site||{};
+function botPerm(){const s=botSite();return `<p><b>Permanence du CSE</b> : ${esc(s.permanence||"à définir")}</p><p>${esc(s.adresse||"")}</p><p>${s.tel?esc(s.tel):""}${s.tel&&s.email?" · ":""}${s.email?`<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>`:""}</p>`;}
+function botCv(){
+  const o=botOffer(),cv=db.cv||{tiers:[]},y=new Date().getFullYear();
+  let h=`<p>Le CSE propose chaque année des chèques-vacances, <b>sans obligation d’achat</b>. Votre droit dépend de votre classification et de votre situation familiale.</p>`;
+  if(o&&o.total!=null)h+=`<p><b>Votre offre ${y}</b> : droit de ${money(o.total)}, ${o.pct} % pris en charge par le CSE (${money(o.charge)}), <b>reste à payer ${money(o.payer)}</b>.</p>`;
+  else h+=`<p>Votre droit sera calculé dès que votre situation et votre classification seront renseignées : ${botLink("droits","Mes droits")}.</p>`;
+  if(cv.tiers&&cv.tiers.length)h+=`<p class="bot-sm">Barème : ${cv.tiers.map(t=>`classes ${t.cmin}-${t.cmax} : ${money(t.base)} à ${t.pct} %`).join(" · ")}. Supplément couple ${money(cv.coupleEur||0)} et par enfant ${money(cv.enfantEur||0)} ; les enfants ayant atteint 16 ans dans l’année ne comptent plus.</p>`;
+  return h+`<p>${botLink("cheques","Voir ma page Chèques-vacances")}</p>`;
+}
+function botEnf(){return `<p>Dans le calcul des chèques-vacances, <b>un enfant qui atteint 16 ans (ou plus) dans l’année n’ouvre plus droit au supplément enfant</b>. Indiquez l’année de naissance de chaque enfant dans ${botLink("droits","Mes droits")} ; si elle manque, l’enfant reste compté.</p>`;}
+function botRemb(){
+  const y=String(new Date().getFullYear());
+  const rows=RTYPES.map(t=>{const ru=rulesOf(t);if(!ru)return "";const used=rUsed(cur.id,t,y,"");
+    return `<li><b>${esc(ru.label)}</b> : ${ru.taux} % du montant payé, ${esc(capTxt(ru))}${ru.annuel>0?` — déjà accordé ${money(used)}, <b>reste ${money(Math.max(0,ru.annuel-used))}</b>`:""}${ru.actif?"":" (demandes fermées)"}</li>`;}).join("");
+  return `<p>Les remboursements concernent les <b>sorties</b> et les <b>activités sportives et culturelles (ASC)</b>. Chaque type a son plafond, sans lien avec la boutique.</p><ul>${rows}</ul><p>Joignez votre justificatif à la demande : ${botLink("remboursements","Faire une demande")}</p>`;
+}
+function botDr(){
+  const d=botDroits()||{},st={validated:"validé",pending:"en vérification",refused:"refusé",missing:"à fournir"};
+  if(!d.situation||!d.classif)return `<p>Votre situation (famille, enfants, classification) n’est pas encore renseignée. Complétez-la dans ${botLink("droits","Mes droits")} : elle sert au calcul de vos chèques-vacances.</p>`;
+  const req=(d.requis||[]).map(q=>`<li>${esc(q.label)} : <b>${st[q.statut]||esc(q.statut)}</b></li>`).join("");
+  return `<p>Pièces demandées pour votre dossier :</p><ul>${req}</ul><p>Vous pouvez les déposer par glisser-déposer (PDF, JPEG ou PNG, 5 Mo) dans ${botLink("droits","Mes droits")}. Une déclaration modifiée remet les pièces validées en vérification.</p>`;
+}
+function botBout(){const n=(db.orders||[]).filter(o=>o.userId===cur.id&&o.statut!=="cancelled").length;
+  return `<p>Les articles de la ${botLink("boutique","boutique")} sont déjà au <b>tarif préférentiel CSE</b> : pas de budget ni de plafond d’achat. Ajoutez-les au panier puis validez votre commande ; le retrait se fait au local du CSE.</p><p>${n?`Vous avez ${n} commande${n>1?"s":""} : `:""}${botLink("commandes","Suivre mes commandes")}</p>`;}
+function botPresta(){const l=(db.partners||[]).filter(p=>p.actif!==false).map(p=>esc(p.nom)).slice(0,8);return `<p>Prestataires partenaires : ${l.length?l.join(", "):"aucun pour le moment"}. Certains proposent un catalogue à consulter (PDF) sur la page ${botLink("partenaires","Partenaires")}.</p>`;}
+function botAgenda(){const t=new Date().toISOString().slice(0,10),ev=(db.events||[]).filter(e=>e.date>=t).sort((a,b)=>a.date.localeCompare(b.date)).slice(0,3);
+  return ev.length?`<p>Prochaines dates :</p><ul>${ev.map(e=>`<li><b>${esc(e.titre)}</b> — ${esc(fmtDay(e.date))}${e.lieu?", "+esc(e.lieu):""}</li>`).join("")}</ul><p>${botLink("actualites","Actualités et agenda")}</p>`:`<p>Aucun événement à venir pour l’instant. ${botLink("actualites","Actualités et agenda")}</p>`;}
+const BOT_TOPICS=[
+ {id:"perm",chip:"Horaires de permanence",k:["permanence","horaire","horaires","heure","heures","ouvert","ouverture","ouvre","quand","local","passer","venir","adresse","bureau","ou se trouve"],a:botPerm},
+ {id:"contact",chip:"Coordonnées du CSE",k:["contact","joindre","telephone","tel","mail","email","coordonnees","appeler","numero","courriel"],a:botPerm},
+ {id:"enf",k:["16 ans","enfant","enfants","majeur","age","supplement"],a:botEnf},
+ {id:"cv",chip:"Chèques-vacances",k:["cheque","cheques","vacances","cv","ancv"],a:botCv},
+ {id:"remb",chip:"Remboursements",k:["rembours","remboursement","remboursements","remboursees","sortie","sorties","asc","sport","sportive","culturelle","activite","activites","subvention","plafond","taux"],a:botRemb},
+ {id:"dr",chip:"Mes droits et justificatifs",k:["droit","droits","justificatif","justificatifs","dossier","document","documents","piece","pieces","livret","fiche de paie","paie","domicile","situation","classification","pacs","declaration"],a:botDr},
+ {id:"bout",chip:"Boutique et commandes",k:["boutique","commande","commandes","acheter","achat","article","articles","panier","prix","tarif","tarifs","retrait","livraison","cadeau","chocolat","chocolats","cinema"],a:botBout},
+ {id:"presta",chip:"Prestataires et catalogues",k:["prestataire","prestataires","partenaire","partenaires","catalogue","catalogues","offre","offres","avantage","avantages"],a:botPresta},
+ {id:"agenda",chip:"Agenda et actualités",k:["agenda","evenement","evenements","actualite","actualites","prochain","prochaine","date limite","noel"],a:botAgenda},
+ {id:"mdp",k:["mot de passe","mdp","connexion","connecter","identifiant","password","oublie"],a:()=>`<p>Pour changer votre mot de passe, utilisez le bouton « Mot de passe » en haut de la page. Mot de passe oublié ? Demandez à un membre du CSE de le réinitialiser : il vous remettra un mot de passe provisoire à changer à la première connexion.</p>`,human:true},
+ {id:"human",k:["membre","humain","quelqu un","parler","conseiller","personne","secretaire","tresorier","elu","elus","representant","ecrire","message","messages","reclamation","probleme","aider"],human:"go"},
+ {id:"hello",k:["bonjour","salut","hello","coucou","bonsoir"],a:()=>`<p>Bonjour ! Posez-moi votre question sur vos droits, les remboursements, les chèques-vacances, la boutique ou les horaires de permanence.</p>`},
+ {id:"merci",k:["merci","parfait","super","genial"],a:()=>`<p>Avec plaisir ! N’hésitez pas si vous avez une autre question.</p>`},
+ {id:"aide",k:["aide","help","menu","que peux tu","sais tu faire"],a:()=>`<p>Je peux vous renseigner sur vos droits et justificatifs, les chèques-vacances, les remboursements (sorties et ASC), la boutique, les prestataires, l’agenda et les horaires de permanence. Pour tout le reste, un membre du CSE vous répond.</p>`}
+];
+function botMatch(text){
+  const n=botNorm(text);let best=null,bs=0;
+  BOT_TOPICS.forEach(t=>{let s=0;t.k.forEach(k=>{const kk=botNorm(k);if(n.includes(kk))s+=kk.trim().length>=5?2:1;});if(s>bs){bs=s;best=t;}});
+  return bs>0?best:null;
+}
+const botChipsMain=()=>[...BOT_TOPICS.filter(t=>t.chip).slice(0,7).map(t=>({l:t.chip,q:t.chip})),{l:"Contacter un membre du CSE",act:"contact"}];
+function botPush(who,html,extra){botSt.log.push(Object.assign({who,html},extra||{}));botDraw();}
+function botReply(text){
+  const t=botMatch(text);
+  if(t&&t.human==="go"){botPush("bot","<p>Bien sûr : je transmets votre message à un membre du CSE, qui vous répondra directement ici.</p>");botContact(text);return;}
+  if(t){let h="";try{h=t.a();}catch(e){h="<p>Je n’ai pas pu calculer cette réponse.</p>";}
+    botPush("bot",h,{chips:t.human?[{l:"Contacter un membre du CSE",act:"contact"}]:[{l:"Contacter un membre du CSE",act:"contact"},{l:"Autre question",act:"menu"}]});return;}
+  botPush("bot","<p>Je n’ai pas de réponse précise à cette question. Je peux la transmettre à un membre du CSE, ou vous pouvez choisir un sujet ci-dessous.</p>",{chips:[{l:"Envoyer ma question au CSE",act:"contact",q:text},...botChipsMain().slice(0,4)]});
+}
+function botContact(prefill){
+  botPush("bot",`<form class="bot-contact" data-bot-form><label>Sujet<input name="sujet" maxlength="120" required value="${esc(String(prefill||"").slice(0,120))}" placeholder="Ex. Question sur mon dossier"></label><label>Votre message<textarea name="texte" maxlength="1000" rows="4" required placeholder="Décrivez votre demande…">${esc(prefill||"")}</textarea></label><div class="bot-err" role="alert" hidden></div><div class="bot-btns"><button class="btn red small" type="submit">Envoyer au CSE</button><button class="btn ghost small" type="button" data-bot-act="menu">Annuler</button></div></form>`,{form:true});
+}
+function botMine_(){
+  const l=botMine();botMarkSeen();botBadge();
+  botPush("bot",l.length?`<p>Vos messages au CSE :</p>`+l.map(m=>`<div class="bot-msg"><div><span class="ref">${esc(m.ref)}</span> <span class="pill ${(BOT_ST[m.statut]||[""])[0]}">${m.reponse?"Réponse reçue":(BOT_ST[m.statut]||["","?"])[1]}</span></div><b>${esc(m.sujet)}</b><p class="bot-sm">${esc(m.texte)}</p>${m.reponse?`<p class="bot-rep"><b>Réponse du CSE :</b> ${esc(m.reponse)}</p>`:`<p class="bot-sm">En attente de réponse · ${esc(fmtStamp(m.created))}</p>`}</div>`).join(""):"<p>Vous n’avez encore envoyé aucun message.</p>",{chips:[{l:"Écrire au CSE",act:"contact"}]});
+}
+function botGreet(){
+  const f=(cur.nom||"").split(" ")[0];
+  botPush("bot",`<p>Bonjour ${esc(f)} 👋 Je suis l’assistant du CSE. Je réponds à vos questions sur vos droits, les remboursements, les chèques-vacances ou les horaires de permanence, et je peux écrire à un membre du CSE pour vous.</p>`,{chips:botChipsMain()});
+}
+function botDraw(){
+  const lg=document.getElementById("bot-log");if(!lg)return;
+  lg.innerHTML=botSt.log.map((m,i)=>`<div class="bot-m ${m.who==='bot'?'cse':'me'}"><div class="bot-b">${m.html}</div>${m.chips&&i===botSt.log.length-1?`<div class="bot-chips">${m.chips.map((c,j)=>`<button type="button" class="bot-chip" data-bot-chip="${j}">${esc(c.l)}</button>`).join("")}</div>`:""}</div>`).join("");
+  lg.scrollTop=lg.scrollHeight;
+}
+function botBadge(){const f=document.getElementById("bot-fab");if(!f)return;const n=botUnseen();f.classList.toggle("has-new",n>0);f.setAttribute("aria-label",(botSt.open?"Fermer":"Ouvrir")+" l’assistant du CSE"+(n?" ("+n+" réponse"+(n>1?"s":"")+" reçue"+(n>1?"s":"")+")":""));}
+function botToggle(open){
+  botSt.open=open===undefined?!botSt.open:open;
+  const p=document.getElementById("bot"),f=document.getElementById("bot-fab");if(!p)return;
+  p.hidden=!botSt.open;f.setAttribute("aria-expanded",botSt.open?"true":"false");
+  if(botSt.open){if(!botSt.log.length){botGreet();if(botUnseen())botMine_();}botDraw();const q=document.getElementById("bot-q");if(q&&window.innerWidth>760)try{q.focus();}catch(e){}}
+  botBadge();
+}
+function botMount(){
+  try{
+    if(!cur||isAdmin()){const a=document.getElementById("bot-fab"),b=document.getElementById("bot");if(a)a.remove();if(b)b.remove();botSt.open=false;botSt.uid=null;botSt.log=[];return;}
+    if(botSt.uid!==cur.id){botSt.uid=cur.id;botSt.log=[];botSt.open=false;}
+    if(!document.getElementById("bot-fab")){
+      const f=document.createElement("button");f.id="bot-fab";f.type="button";f.className="bot-fab";f.setAttribute("aria-expanded","false");f.setAttribute("aria-controls","bot");
+      f.innerHTML=ico("chat")+'<span class="lbl">Assistant</span><i class="bot-dot" aria-hidden="true"></i>';
+      const p=document.createElement("section");p.id="bot";p.className="bot";p.hidden=true;p.setAttribute("role","dialog");p.setAttribute("aria-label","Assistant du CSE");
+      p.innerHTML=`<header class="bot-h"><span class="bot-av">${ico("chat")}</span><div><b>Assistant du CSE</b><span>Réponses immédiates · un membre du CSE si besoin</span></div><button type="button" class="bot-x" id="bot-x" aria-label="Fermer l’assistant">${ico("x")}</button></header>
+      <div class="bot-log" id="bot-log" aria-live="polite"></div>
+      <div class="bot-tools"><button type="button" class="bot-chip" data-bot-act="contact">${ico("person")} Contacter un membre du CSE</button><button type="button" class="bot-chip" data-bot-act="mine">Mes messages</button></div>
+      <form class="bot-in" id="bot-form" autocomplete="off"><input id="bot-q" maxlength="200" placeholder="Posez votre question…" aria-label="Votre question"><button class="btn red small" type="submit" aria-label="Envoyer">${ico("send")}</button></form>`;
+      document.body.appendChild(f);document.body.appendChild(p);
+      f.addEventListener("click",()=>botToggle());
+      p.addEventListener("click",e=>{
+        if(e.target.closest("#bot-x")){botToggle(false);return;}
+        const g=e.target.closest("[data-bot-go]");if(g){if(window.innerWidth<=760)botToggle(false);return;}
+        const ch=e.target.closest("[data-bot-chip]");
+        if(ch){const last=botSt.log[botSt.log.length-1],c=last&&last.chips&&last.chips[+ch.dataset.botChip];if(c)botChip(c);return;}
+        const a=e.target.closest("[data-bot-act]");if(a)botChip({act:a.dataset.botAct,l:a.textContent.trim()});
+      });
+      p.addEventListener("submit",async e=>{
+        e.preventDefault();
+        if(e.target.id==="bot-form"){const q=document.getElementById("bot-q"),v=q.value.trim();if(!v)return;q.value="";botPush("me","<p>"+esc(v)+"</p>");botReply(v);return;}
+        if(e.target.matches("[data-bot-form]")){
+          const fm=e.target,er=fm.querySelector(".bot-err"),btn=fm.querySelector("[type=submit]");er.hidden=true;btn.disabled=true;
+          let err="";try{err=await botSendMsg(fm.sujet.value.trim(),fm.texte.value.trim());}catch(x){err=x.message||"Envoi impossible.";}
+          btn.disabled=false;
+          if(err){er.textContent=err;er.hidden=false;return;}
+          const idx=botSt.log.findIndex(m=>m.form);if(idx>=0)botSt.log.splice(idx,1);
+          botPush("bot","<p>✅ Votre message a bien été transmis à l’équipe du CSE. La réponse apparaîtra ici (« Mes messages »).</p>",{chips:[{l:"Mes messages",act:"mine"},{l:"Autre question",act:"menu"}]});
+        }
+      });
+      document.addEventListener("keydown",e=>{if(e.key==="Escape"&&botSt.open&&document.getElementById("modal").hidden)botToggle(false);});
+    }
+    botBadge();
+  }catch(e){}
+}
+function botChip(c){
+  if(c.act==="contact"){botPush("me","<p>"+esc(c.l||"Contacter un membre du CSE")+"</p>");botSt.log=botSt.log.filter(m=>!m.form);botContact(c.q||"");return;}
+  if(c.act==="mine"){botMine_();return;}
+  if(c.act==="menu"){botPush("bot","<p>Sur quel sujet puis-je vous aider ?</p>",{chips:botChipsMain()});return;}
+  botPush("me","<p>"+esc(c.l)+"</p>");botReply(c.q||c.l);
+}
+/* Page admin : messages des salariés */
+function vAdminMessages(){
+  const l=botAll().slice().sort((a,b)=>(a.statut===b.statut?0:a.statut==="new"?-1:1)||String(b.created).localeCompare(String(a.created))),n=l.filter(m=>m.statut==="new").length;
+  return `<div class="page-head"><div><h2>Messages des <span>salariés</span></h2><p>Questions envoyées par l’assistant à l’équipe du CSE. Votre réponse s’affiche chez le salarié.</p></div></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:16px">${kpi("À traiter",n,n?"message"+(n>1?"s":"")+" en attente":"tout est traité",n>0)}${kpi("Messages",l.length,"au total")}</div>
+  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th class="w">Message</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${l.map(m=>`<tr><td><span class="ref">${esc(m.ref)}</span><br><span class="mute">${esc(fmtStamp(m.created))}</span></td><td class="emp"><b>${esc(userName(m.userId))}</b><span>${esc((byId(db.users,m.userId)||{}).mat||"")}</span></td>
+    <td class="main"><b>${esc(m.sujet)}</b><br><span class="mute">${esc(m.texte)}</span>${m.reponse?`<br><span style="font-size:13px"><b>Réponse :</b> ${esc(m.reponse)}</span>`:""}</td>
+    <td><span class="pill ${m.statut==="done"?"ok":"pending"}">${m.statut==="done"?"Traité":"Nouveau"}</span></td>
+    <td class="actions"><button class="btn small" data-act="m-reply" data-id="${m.id}">${m.reponse?"Modifier la réponse":"Répondre"}</button>${m.statut==="new"?`<button class="link-btn" data-act="m-done" data-id="${m.id}">Marquer traité</button>`:`<button class="link-btn" data-act="m-open" data-id="${m.id}">Rouvrir</button>`}</td></tr>`).join("")||'<tr><td colspan="5" class="empty">Aucun message pour le moment.</td></tr>'}
+  </tbody></table></div>`;
+}
+Object.assign(A,{
+  "m-reply"(d){const m=botAll().find(x=>x.id===d.id);if(!m)return;openForm({title:"Répondre à "+m.ref,values:{reponse:m.reponse||""},fields:[{k:"reponse",label:"Réponse au salarié",type:"textarea",req:1,hint:"« "+m.sujet+" » — "+userName(m.userId)}],onSave:v=>botAnswerMsg(m.id,v.reponse,"done")});},
+  "m-done"(d){botAnswerMsg(d.id,null,"done").then(e=>{if(e)toast(e);});},
+  "m-open"(d){botAnswerMsg(d.id,null,"new").then(e=>{if(e)toast(e);});}
+});
+async function botSendMsg(sujet,texte){try{await api("POST","/api/messages",{sujet,texte});}catch(e){return e.message;}try{await reload();}catch(x){}renderChrome();return "";}
+async function botAnswerMsg(id,rep,st){const m=botAll().find(x=>x.id===id);return save("PUT","/api/messages/"+id,{reponse:rep===null?(m?m.reponse:""):rep,statut:rep?"done":st},rep!==null?"Réponse envoyée":"");}
 
 /* ================= Démarrage ================= */
 (async function(){

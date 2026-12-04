@@ -672,6 +672,35 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("PUT", "/api/cv", {**cv, "actif": False})[0], 200)
         a.call("PUT", "/api/cv", cv)
 
+    def test_messages_assistant(self):
+        a = self.admin()
+        c = self.sal()
+        self.assertEqual(c.call("POST", "/api/messages", {"sujet": "", "texte": "x"})[0], 400)
+        self.assertEqual(c.call("POST", "/api/messages", {"sujet": "x" * 121, "texte": "x"})[0], 400)
+        st, r = c.call("POST", "/api/messages", {"sujet": "Permanence", "texte": "Quand puis-je passer ?"})
+        self.assertEqual(st, 200)
+        self.assertTrue(r["ref"].startswith("MSG-"))
+        mine = c.call("GET", "/api/bootstrap")[1]["db"]["messages"]
+        self.assertEqual([(m["sujet"], m["statut"]) for m in mine], [("Permanence", "new")])
+        # un autre salarié ne voit pas ce message ; l'administrateur voit tout
+        other = self.sal("mehdi.benali@cse.test", "Mehdi2026!")
+        self.assertEqual(other.call("GET", "/api/bootstrap")[1]["db"]["messages"], [])
+        self.assertEqual(len(a.call("GET", "/api/bootstrap")[1]["db"]["messages"]), 1)
+        # seul l'administrateur répond
+        self.assertEqual(c.call("PUT", "/api/messages/" + r["id"], {"reponse": "ok", "statut": "done"})[0], 403)
+        self.assertEqual(a.call("PUT", "/api/messages/" + r["id"], {"reponse": "Mardi et jeudi, 12h-14h", "statut": "done"})[0], 200)
+        m = c.call("GET", "/api/bootstrap")[1]["db"]["messages"][0]
+        self.assertEqual((m["statut"], m["reponse"]), ("done", "Mardi et jeudi, 12h-14h"))
+        self.assertEqual(a.call("PUT", "/api/messages/" + r["id"], {"reponse": "Mardi et jeudi, 12h-14h", "statut": "new"})[0], 200)
+        self.assertEqual(a.call("PUT", "/api/messages/" + r["id"], {"statut": "x"})[0], 400)
+        self.assertEqual(a.call("PUT", "/api/messages/ffffffffffff", {"reponse": "x"})[0], 404)
+        # l'administrateur n'écrit pas à l'assistant ; au plus 5 messages en attente par salarié
+        self.assertEqual(a.call("POST", "/api/messages", {"sujet": "a", "texte": "b"})[0], 403)
+        for i in range(4):
+            self.assertEqual(other.call("POST", "/api/messages", {"sujet": "s%d" % i, "texte": "t"})[0], 200)
+        self.assertEqual(other.call("POST", "/api/messages", {"sujet": "s4", "texte": "t"})[0], 200)
+        self.assertEqual(other.call("POST", "/api/messages", {"sujet": "s5", "texte": "t"})[0], 409)
+
     def test_site_logo(self):
         a, c = self.admin(), self.sal()
         png = b"\x89PNG\r\n\x1a\n" + b"1" * 64
