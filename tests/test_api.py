@@ -576,6 +576,38 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("DELETE", "/api/partners/" + pid)[0], 200)
         self.assertEqual(a.call("GET", "/api/images/" + first, raw=True)[0], 404)
 
+    def test_catalogue_pdf(self):
+        a, c = self.admin(), self.sal()
+        pdf = b"%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF"
+
+        def up(cl, pid, data, name="cat%C3%A9.pdf"):
+            h = {"X-CSE": "1", "Content-Type": "application/octet-stream", "X-Filename": name, "Cookie": cl.cookie}
+            conn = http.client.HTTPConnection("127.0.0.1", cl.port, timeout=15)
+            try:
+                conn.request("POST", "/api/catalogs/partner/" + pid, body=data, headers=h)
+                r = conn.getresponse()
+                return r.status, json.loads(r.read())
+            finally:
+                conn.close()
+        pid = a.call("POST", "/api/partners", {"nom": "Cat Test", "cat": "Services", "desc": "d"})[1]["id"]
+        self.assertEqual(up(c, pid, pdf)[0], 403)
+        self.assertEqual(up(a, pid, b"a;b\n1;2")[0], 400)
+        self.assertEqual(up(a, "inconnu", pdf)[0], 404)
+        st, r = up(a, pid, pdf)
+        self.assertEqual(st, 200, r)
+        p = [x for x in c.call("GET", "/api/bootstrap")[1]["db"]["partners"] if x["id"] == pid][0]
+        self.assertEqual(p["catalogue"]["id"], r["id"])
+        st, body, resp = c.call("GET", "/api/catalogs/" + r["id"], raw=True)
+        self.assertEqual((st, body), (200, pdf))
+        self.assertIn("SAMEORIGIN", resp.getheader("X-Frame-Options"))
+        self.assertEqual(Client(self.port).call("GET", "/api/catalogs/" + r["id"], raw=True)[0], 401)
+        self.assertEqual(c.call("DELETE", "/api/catalogs/partner/" + pid)[0], 403)
+        self.assertEqual(a.call("DELETE", "/api/catalogs/partner/" + pid)[0], 200)
+        self.assertEqual(a.call("GET", "/api/catalogs/" + r["id"], raw=True)[0], 404)
+        st, r2 = up(a, pid, pdf)
+        self.assertEqual(a.call("DELETE", "/api/partners/" + pid)[0], 200)
+        self.assertEqual(a.call("GET", "/api/catalogs/" + r2["id"], raw=True)[0], 404)
+
     def test_cheques_vacances(self):
         a = self.admin()
         a.call("POST", "/api/users", {"email": "cv@cse.test", "nom": "Cv", "mat": "EMP970", "role": "salarie", "plafond": 50, "mustChange": False, "pw": "Cheque12345"})

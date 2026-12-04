@@ -233,7 +233,8 @@ function pCard(p,admin){
     ${p.conditions?`<p class="cond">${esc(p.conditions)}</p>`:""}
     <div class="push"><span class="cond">${ct}</span>
     ${n?`<button class="btn small" data-act="offers" data-id="${p.id}">Voir ${n} offre${n>1?"s":""}</button>`:`<span class="pill">Avantage direct</span>`}</div>
-    ${admin?`<div class="push" style="border-top:1px solid var(--line);padding-top:10px"><button class="link-btn" data-act="p-edit" data-id="${p.id}">Modifier</button><button class="link-btn" data-act="p-items" data-id="${p.id}">Gérer les articles</button><button class="link-btn danger" data-act="p-del" data-id="${p.id}">Supprimer</button></div>`:""}
+    ${p.catalogue?`<div class="push"><button class="btn ghost small" data-act="view" data-url="${esc(catUrl(p.catalogue))}" data-name="${esc(p.catalogue.name)}" data-mime="application/pdf">Consulter le catalogue PDF</button></div>`:""}
+    ${admin?`<div class="push" style="border-top:1px solid var(--line);padding-top:10px"><button class="link-btn" data-act="p-edit" data-id="${p.id}">Modifier</button><button class="link-btn" data-act="p-items" data-id="${p.id}">Gérer les articles</button><button class="link-btn" data-act="p-cat" data-id="${p.id}">Catalogue PDF</button><button class="link-btn danger" data-act="p-del" data-id="${p.id}">Supprimer</button></div>`:""}
   </article>`;
 }
 
@@ -393,7 +394,7 @@ function vAdminCommandes(){
   </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">−${money(T.sub)}</td><td></td></tr></tfoot>`:""}</table></div>`;
 }
 function vAdminPrestataires(){
-  return `<div class="page-head"><div><h2>Gestion des <span>prestataires</span></h2><p>Ajoutez un partenaire (billetterie, chocolatier, loisirs) puis ses articles.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un CSV</button><button class="btn red" data-act="p-add">Ajouter un prestataire</button></div></div>
+  return `<div class="page-head"><div><h2>Gestion des <span>prestataires</span></h2><p>Ajoutez un partenaire (billetterie, chocolatier, loisirs) puis ses articles.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un catalogue</button><button class="btn red" data-act="p-add">Ajouter un prestataire</button></div></div>
   <div class="table-wrap"><table><thead><tr><th>Prestataire</th><th>Catégorie</th><th>Avantage</th><th class="r">Articles</th><th>Visibilité</th><th></th></tr></thead><tbody>
   ${db.partners.map(p=>`<tr><td><b>${esc(p.nom)}</b></td><td>${esc(p.cat)}</td><td>${esc(p.avantage)}</td><td class="r num">${itemsOf(p.id).length}</td><td><span class="pill ${p.actif?"ok":""}">${p.actif?"Visible":"Masqué"}</span></td>
   <td class="actions"><button class="link-btn" data-act="p-items" data-id="${p.id}">Articles</button><button class="link-btn" data-act="i-add" data-p="${p.id}">+ Article</button><button class="link-btn" data-act="p-edit" data-id="${p.id}">Modifier</button><button class="link-btn danger" data-act="p-del" data-id="${p.id}">Supprimer</button></td></tr>`).join("")||'<tr><td colspan="6" class="empty">Aucun prestataire.</td></tr>'}
@@ -401,7 +402,7 @@ function vAdminPrestataires(){
 }
 function vAdminArticles(){
   const list=db.items.filter(i=>!ui.ap||i.partnerId===ui.ap);
-  return `<div class="page-head"><div><h2>Gestion des <span>articles</span></h2><p>La subvention est la différence entre prix public et prix CSE.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un CSV</button><button class="btn red" data-act="i-add">Ajouter un article</button></div></div>
+  return `<div class="page-head"><div><h2>Gestion des <span>articles</span></h2><p>La subvention est la différence entre prix public et prix CSE.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un catalogue</button><button class="btn red" data-act="i-add">Ajouter un article</button></div></div>
   <div class="toolbar"><select id="ap" data-bind="ap" aria-label="Filtrer par prestataire"><option value="">Tous les prestataires</option>${db.partners.map(p=>`<option value="${p.id}"${ui.ap===p.id?" selected":""}>${esc(p.nom)}</option>`).join("")}</select></div>
   <div class="table-wrap"><table><thead><tr><th>Article</th><th>Prestataire</th><th class="r">Prix public</th><th class="r">Prix CSE</th><th class="r">Subvention</th><th>Statut</th><th>Disponibilité</th><th></th></tr></thead><tbody>
   ${list.map(i=>{const p=byId(db.partners,i.partnerId);return `<tr><td><b>${esc(i.nom)}</b></td><td>${esc(p?p.nom:"—")}</td><td class="r num">${money(i.pup)}</td><td class="r num">${money(i.pu)}</td><td class="r num sub-badge">${money(i.pup-i.pu)}</td><td><span class="pill ${i.actif?"ok":""}">${i.actif?"En vente":"Retiré"}</span></td><td><select class="st-sel" data-chg="setstock" data-id="${i.id}" aria-label="Disponibilité de ${esc(i.nom)}">${Object.keys(STOCK).map(k=>`<option value="${k}"${stockOf(i)===k?" selected":""}>${STOCK[k]}</option>`).join("")}</select></td>
@@ -448,7 +449,7 @@ function fieldHtml(f,v){
   if(f.type==="checkbox")return `<div class="field check"><label><input type="checkbox" id="${id}"${v?" checked":""}> ${esc(f.label)}</label></div>`;
   let ctl;
   if(f.type==="textarea")ctl=`<textarea id="${id}" rows="3">${esc(v)}</textarea>`;
-  else if(f.type==="file")ctl=`<input id="${id}" type="file"${f.accept?"":" multiple"} accept="${f.accept||"application/pdf,image/jpeg,image/png"}">`;
+  else if(f.type==="file"){const ac=f.accept||"application/pdf,image/jpeg,image/png";ctl=dzHtml({id,accept:ac,multiple:!f.accept,title:/image\//.test(ac)&&!/pdf/.test(ac)?"Glissez une image ici":"Glissez vos fichiers ici",hint:""});}
   else if(f.type==="select")ctl=`<select id="${id}">${f.options.map(o=>`<option value="${esc(o.v)}"${o.v===v?" selected":""}>${esc(o.l)}</option>`).join("")}</select>`;
   else{const t=f.type==="password"?"password":f.type==="date"?"date":"text";ctl=`<input id="${id}" type="${t}"${f.type==="number"?' inputmode="decimal"':""}${f.ph?` placeholder="${esc(f.ph)}"`:""} value="${esc(v)}" autocomplete="off">`;}
   return `<div class="field"><label for="${id}">${esc(f.label)}${f.req?" *":""}</label>${ctl}${f.hint?`<small class="hint">${esc(f.hint)}</small>`:""}</div>`;
@@ -654,6 +655,128 @@ function processForm(r){
     }});
 }
 
+/* ================= Glisser-déposer, Excel et catalogues PDF ================= */
+const DZ_ICON='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
+function dzHtml(o){
+  return `<label class="dz${o.cls?" "+o.cls:""}"${o.attrs?" "+o.attrs:""}><span class="dz-ico" aria-hidden="true">${DZ_ICON}</span><span class="dz-t"><b>${esc(o.title||"Glissez-déposez vos fichiers ici")}</b> <span>ou touchez pour parcourir</span></span>${o.hint?`<small>${esc(o.hint)}</small>`:""}<span class="dz-list" aria-live="polite"></span><input class="dz-in"${o.id?` id="${o.id}"`:""} type="file"${o.multiple?" multiple":""} accept="${esc(o.accept)}"></label>`;
+}
+function dzAccepts(f,accept){
+  const toks=String(accept||"").split(",").map(s=>s.trim().toLowerCase()).filter(Boolean);
+  if(!toks.length)return true;
+  const n=f.name.toLowerCase(),t=(f.type||"").toLowerCase();
+  return toks.some(k=>k.startsWith(".")?n.endsWith(k):k.endsWith("/*")?t.startsWith(k.slice(0,-1)):t===k);
+}
+function dzShow(inp){
+  const z=inp.closest(".dz"),l=z&&z.querySelector(".dz-list");if(!l)return;
+  const fs=Array.from(inp.files||[]);
+  l.innerHTML=fs.map(f=>`<span class="dz-file">${esc(f.name)} <i>${f.size>=1048576?(f.size/1048576).toFixed(1)+" Mo":Math.max(1,Math.round(f.size/1024))+" Ko"}</i></span>`).join("");
+  z.classList.toggle("has",fs.length>0);
+}
+(function(){
+  const hasFiles=e=>e.dataTransfer&&Array.from(e.dataTransfer.types||[]).includes("Files");
+  const zone=e=>e.target&&e.target.closest?e.target.closest(".dz"):null;
+  const clear=keep=>document.querySelectorAll(".dz.over").forEach(x=>{if(x!==keep)x.classList.remove("over");});
+  ["dragenter","dragover"].forEach(t=>document.addEventListener(t,e=>{
+    if(!hasFiles(e))return;e.preventDefault();const z=zone(e);clear(z);
+    if(z){z.classList.add("over");e.dataTransfer.dropEffect="copy";}else e.dataTransfer.dropEffect="none";
+  }));
+  document.addEventListener("dragleave",e=>{const z=zone(e);if(z&&!z.contains(e.relatedTarget))z.classList.remove("over");});
+  document.addEventListener("drop",e=>{
+    if(!hasFiles(e))return;e.preventDefault();clear(null);
+    const z=zone(e),inp=z&&z.querySelector("input[type=file]");if(!inp)return;
+    const all=Array.from(e.dataTransfer.files),ok=all.filter(f=>dzAccepts(f,inp.accept)).slice(0,inp.multiple?20:1);
+    if(!ok.length){toast("Format non accepté. Formats attendus : "+inp.accept.replace(/application\/pdf/g,"PDF").replace(/image\/jpeg/g,"JPEG").replace(/image\/png/g,"PNG").replace(/text\/csv/g,"CSV").replace(/,/g,", "));return;}
+    const dt=new DataTransfer();ok.forEach(f=>dt.items.add(f));inp.files=dt.files;
+    inp.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  document.addEventListener("change",e=>{if(e.target&&e.target.classList&&e.target.classList.contains("dz-in"))dzShow(e.target);});
+})();
+async function inflateRaw(u8){
+  const ds=new DecompressionStream("deflate-raw"),w=ds.writable.getWriter();w.write(u8);w.close();
+  const rd=ds.readable.getReader(),parts=[];let n=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>20*1048576){rd.cancel();throw new Error("zip");}parts.push(value);}
+  const out=new Uint8Array(n);let o=0;parts.forEach(p=>{out.set(p,o);o+=p.length;});return out;
+}
+async function unzipXlsx(buf){
+  const u8=new Uint8Array(buf),dv=new DataView(buf);let e=u8.length-22;
+  while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+  if(e<0)throw new Error("zip");
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={},dec=new TextDecoder("utf-8");
+  for(let i=0;i<n;i++){
+    if(dv.getUint32(p,true)!==0x02014b50)break;
+    const meth=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),off=dv.getUint32(p+42,true);
+    const name=dec.decode(u8.subarray(p+46,p+46+nl));p+=46+nl+el+cl;
+    if(!/^xl\/(sharedStrings\.xml|workbook\.xml|_rels\/workbook\.xml\.rels|worksheets\/sheet\d+\.xml)$/.test(name))continue;
+    const st=off+30+dv.getUint16(off+26,true)+dv.getUint16(off+28,true),raw=u8.subarray(st,st+cs);
+    out[name]=dec.decode(meth===0?raw:await inflateRaw(raw));
+  }
+  return out;
+}
+async function xlsxToRows(buf){
+  const z=await unzipXlsx(buf),P=new DOMParser(),xml=t=>P.parseFromString(t,"application/xml");
+  const shared=[];
+  if(z["xl/sharedStrings.xml"])xml(z["xl/sharedStrings.xml"]).querySelectorAll("si").forEach(si=>{shared.push(Array.from(si.getElementsByTagName("t")).filter(t=>!t.closest("rPh")).map(t=>t.textContent).join(""));});
+  let path=null,sname="";
+  if(z["xl/workbook.xml"]&&z["xl/_rels/workbook.xml.rels"]){
+    const sh=xml(z["xl/workbook.xml"]).getElementsByTagName("sheet")[0];
+    if(sh){
+      const rid=sh.getAttribute("r:id")||sh.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships","id");sname=sh.getAttribute("name")||"";
+      Array.from(xml(z["xl/_rels/workbook.xml.rels"]).getElementsByTagName("Relationship")).forEach(r=>{if(r.getAttribute("Id")===rid){const t=r.getAttribute("Target").replace(/^\/?(xl\/)?/,"");path="xl/"+t;}});
+    }
+  }
+  if(!path||!z[path])path=Object.keys(z).filter(k=>k.startsWith("xl/worksheets/")).sort()[0];
+  if(!path)throw new Error("feuille");
+  const rows=[];
+  xml(z[path]).querySelectorAll("sheetData > row").forEach(r=>{
+    const row=[];
+    r.querySelectorAll(":scope > c").forEach(c=>{
+      const ref=c.getAttribute("r")||"",m=/^([A-Z]+)/.exec(ref);let ci=row.length;
+      if(m){ci=0;for(const ch of m[1])ci=ci*26+ch.charCodeAt(0)-64;ci--;}
+      const t=c.getAttribute("t"),v=c.querySelector(":scope > v");let val="";
+      if(t==="s")val=shared[parseInt(v&&v.textContent,10)]||"";
+      else if(t==="inlineStr")val=Array.from(c.getElementsByTagName("t")).map(x=>x.textContent).join("");
+      else if(v)val=v.textContent;
+      while(row.length<ci)row.push("");row[ci]=val;
+    });
+    rows.push(row);
+  });
+  return{rows:rows.filter(r=>r.some(x=>String(x).trim()!=="")),sheet:sname};
+}
+const rowsToCsv=rows=>rows.map(r=>r.map(x=>{x=String(x==null?"":x);return /[;"\r\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x;}).join(";")).join("\n");
+const catUrl=c=>"/api/catalogs/"+c.id;
+async function uploadCatalog(pid,f){
+  let r;
+  try{r=await fetch("/api/catalogs/partner/"+pid,{method:"POST",credentials:"same-origin",headers:{"X-CSE":"1","Content-Type":"application/octet-stream","X-Filename":encodeURIComponent(f.name)},body:f});}
+  catch(e){throw new Error("Connexion au serveur impossible.");}
+  let x=null;try{x=await r.json();}catch(e){}
+  if(!r.ok)throw new Error((x&&x.error)||"Envoi impossible ("+r.status+")");
+  return x;
+}
+function catalogModal(p){
+  const c=p.catalogue;
+  openModal(`<h3 id="modal-title">Catalogue de ${esc(p.nom)}</h3>
+  ${c?`<div class="contact-box" style="margin-bottom:14px;gap:8px"><div>Catalogue actuel : ${viewBtn(catUrl(c),{name:c.name,mime:"application/pdf"})} <span class="mute">(${Math.max(1,Math.round(c.size/1024))} Ko)</span></div><div><button class="btn ghost small danger" data-act="cat-del" data-id="${p.id}">Retirer le catalogue</button></div></div>`:'<p class="mute" style="margin-bottom:14px">Aucun catalogue pour ce prestataire.</p>'}
+  ${dzHtml({id:"cat-file",accept:"application/pdf,.pdf",title:"Glissez le catalogue PDF ici",hint:"PDF, 5 Mo maximum. Les salariés pourront le consulter sur le site."})}
+  <div class="error" id="cat-err" role="alert" hidden></div><div class="row-actions"><button class="btn ghost" data-close>Fermer</button></div>`);
+  $("cat-file").addEventListener("change",async e=>{
+    const f=e.target.files&&e.target.files[0],er=$("cat-err");if(!f)return;er.hidden=true;
+    const msg=!/\.pdf$/i.test(f.name)?"Le catalogue doit être un fichier PDF.":f.size>MAXF?"Fichier trop lourd (5 Mo maximum).":f.size===0?"Le fichier est vide.":"";
+    if(msg){er.textContent=msg;er.hidden=false;e.target.value="";dzShow(e.target);return;}
+    try{await uploadCatalog(p.id,f);await reload();renderChrome();render();closeModal();toast("Catalogue enregistré");}
+    catch(x){er.textContent=x.message;er.hidden=false;}
+  });
+}
+document.addEventListener("change",async e=>{
+  const inp=e.target,z=inp&&inp.closest?inp.closest('.dz[data-dz="d-up"]'):null;if(!z)return;
+  const k=z.dataset.k,fs=Array.from(inp.files||[]);inp.value="";dzShow(inp);if(!fs.length)return;
+  const have=((cur.droits&&cur.droits.docs)||[]).filter(x=>x.kind===k).length;
+  if(have+fs.length>4){toast("Maximum 4 fichiers par justificatif.");return;}
+  const err=checkFiles(fs,0);if(err){toast(err);return;}
+  z.classList.add("busy");let ok=0;
+  try{for(const f of fs){await uploadDroits(k,f);ok++;}}catch(x){toast(x.message);}
+  if(ok){try{await reload();}catch(x){}renderChrome();render();toast(ok>1?ok+" justificatifs envoyés":"Justificatif envoyé");}else z.classList.remove("busy");
+});
+
 /* ================= Import CSV (articles et catalogue prestataires) ================= */
 const norm=s=>String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const COLS={partner:["prestataire","partenaire","fournisseur"],cat:["categorie"],desc:["description"],avantage:["avantage","avantagecse"],conditions:["conditions","modalites"],contact:["contact","lien","site"],
@@ -735,29 +858,59 @@ async function readCsvFile(f){
   if(t.includes(String.fromCharCode(65533)))t=new TextDecoder("windows-1252").decode(buf);
   return t;
 }
+let impPdf=null;
+function impMode(){
+  const go=$("imp-go");
+  if(impPdf){const pid=$("imp-def").value;go.textContent="Rattacher le catalogue";go.disabled=!pid;
+    $("imp-prev").innerHTML=`<div class="contact-box" style="margin-bottom:12px;gap:4px"><div>Catalogue PDF : <b>${esc(impPdf.name)}</b></div><div class="mute" style="font-size:13px">${pid?"Il sera consultable par les salariés sur la page de ce prestataire.":"Choisissez le prestataire auquel rattacher ce catalogue."}</div></div>`;return true;}
+  go.textContent="Importer";return false;
+}
 function importModal(){
-  openModal(`<h3 id="modal-title">Importer un CSV</h3>
-  <p class="mute" style="font-size:13px;margin-bottom:14px">Colonnes reconnues : Prestataire, Catégorie, Description, Avantage, Conditions, Contact, Article, Prix public, Prix CSE, Disponibilité (disponible, indisponible, rupture). Séparateur « ; » ou « , ». Un article existant (même prestataire, même nom) est mis à jour.</p>
-  <div class="field"><label for="imp-file">Fichier CSV</label><input id="imp-file" type="file" accept=".csv,text/csv,text/plain"></div>
-  <div class="field"><label for="imp-text">Ou collez le contenu</label><textarea id="imp-text" rows="5" placeholder="Prestataire;Article;Prix public;Prix CSE"></textarea></div>
-  <div class="field"><label for="imp-def">Prestataire par défaut</label><select id="imp-def"><option value="">Aucun</option>${db.partners.map(p=>`<option value="${p.id}">${esc(p.nom)}</option>`).join("")}</select><small class="hint">Utilisé pour les lignes sans colonne Prestataire.</small></div>
+  impPdf=null;
+  openModal(`<h3 id="modal-title">Importer un catalogue</h3>
+  <p class="mute" style="font-size:13px;margin-bottom:14px">Déposez un fichier <b>CSV</b> ou <b>Excel (.xlsx)</b> pour ajouter ou mettre à jour des prestataires et des articles, ou un <b>PDF</b> pour joindre le catalogue à un prestataire. Colonnes reconnues : Prestataire, Catégorie, Description, Avantage, Conditions, Contact, Article, Prix public, Prix CSE, Disponibilité (disponible, indisponible, rupture).</p>
+  ${dzHtml({id:"imp-file",accept:".csv,.xlsx,.txt,.pdf,text/csv,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",title:"Glissez votre catalogue ici",hint:"CSV, Excel (.xlsx) ou PDF · 2 Mo maximum"})}
+  <div class="field"><label for="imp-text">Ou collez le contenu CSV</label><textarea id="imp-text" rows="4" placeholder="Prestataire;Article;Prix public;Prix CSE"></textarea></div>
+  <div class="field"><label for="imp-def">Prestataire par défaut</label><select id="imp-def"><option value="">Aucun</option>${db.partners.map(p=>`<option value="${p.id}">${esc(p.nom)}</option>`).join("")}</select><small class="hint">Utilisé pour les lignes sans colonne « Prestataire » et pour rattacher un catalogue PDF.</small></div>
   <div id="imp-prev"></div>
   <div class="row-actions"><button class="btn red" id="imp-go" type="button" disabled>Importer</button><button class="btn ghost" type="button" id="imp-model">Insérer un modèle</button><button class="btn ghost" type="button" data-close>Annuler</button></div>`);
+  const fail=m=>{$("imp-prev").innerHTML=`<div class="error">${esc(m)}</div>`;$("imp-go").disabled=true;};
   $("imp-file").addEventListener("change",async e=>{
     const f=e.target.files&&e.target.files[0];if(!f)return;
-    try{$("imp-text").value=await readCsvFile(f);impPreview();}catch(x){$("imp-prev").innerHTML='<div class="error">Lecture du fichier impossible. Collez son contenu ci-dessous.</div>';}
+    impPdf=null;impRes=null;
+    try{
+      if(f.size>2*1048576&&!/\.pdf$/i.test(f.name))return fail("Fichier trop lourd (2 Mo maximum).");
+      if(/\.pdf$/i.test(f.name)||f.type==="application/pdf"){
+        if(f.size>MAXF)return fail("Catalogue trop lourd (5 Mo maximum).");
+        impPdf=f;$("imp-text").value="";const d=$("imp-def");if(!d.value){const m=db.partners.find(p=>norm(f.name).includes(norm(p.nom))&&norm(p.nom).length>2);if(m)d.value=m.id;}
+        impMode();return;
+      }
+      if(/\.xlsx$/i.test(f.name)){
+        let r;try{r=await xlsxToRows(await f.arrayBuffer());}catch(x){return fail("Lecture du classeur impossible. Enregistrez-le au format .xlsx standard ou en CSV.");}
+        if(!r.rows.length)return fail("La première feuille du classeur est vide.");
+        $("imp-text").value=rowsToCsv(r.rows);impPreview();return;
+      }
+      if(/\.xls$/i.test(f.name))return fail("Le format .xls (ancien Excel) n’est pas pris en charge : enregistrez le classeur au format .xlsx ou CSV.");
+      $("imp-text").value=await readCsvFile(f);impPreview();
+    }catch(x){fail("Lecture du fichier impossible. Collez son contenu ci-dessous.");}
   });
-  $("imp-text").addEventListener("input",impPreview);
-  $("imp-def").addEventListener("change",impPreview);
-  $("imp-model").addEventListener("click",()=>{$("imp-text").value=IMPORT_MODEL;impPreview();});
+  $("imp-text").addEventListener("input",()=>{impPdf=null;impPreview();});
+  $("imp-def").addEventListener("change",()=>{if(!impMode())impPreview();});
+  $("imp-model").addEventListener("click",()=>{impPdf=null;$("imp-text").value=IMPORT_MODEL;impPreview();});
   $("imp-go").addEventListener("click",async()=>{
-    if(!impRes)return;const r=impRes,go=$("imp-go");go.disabled=true;
+    const go=$("imp-go");
+    if(impPdf){
+      const pid=$("imp-def").value;if(!pid)return;go.disabled=true;
+      try{await uploadCatalog(pid,impPdf);await reload();closeModal();renderChrome();render();toast("Catalogue PDF rattaché au prestataire");}
+      catch(e){go.disabled=false;$("imp-prev").insertAdjacentHTML("beforeend",`<div class="error">${esc(e.message)}</div>`);}
+      return;
+    }
+    if(!impRes)return;const r=impRes;go.disabled=true;
     try{const s=await applyImport(r);closeModal();renderChrome();render();
       toast(`Import terminé : ${s.newItems} article(s) ajouté(s), ${s.updItems} mis à jour`+(s.skipped?`, ${s.skipped} ligne(s) ignorée(s)`:""));}
     catch(e){go.disabled=false;$("imp-prev").insertAdjacentHTML("beforeend",`<div class="error">${esc(e.message)}</div>`);}
   });
 }
-
 /* ================= Export des commandes (CSV et PDF) ================= */
 let dlApi=null;
 function adminOrders(){
@@ -964,7 +1117,7 @@ function vDroits(){
     const docs=d.docs.filter(x=>x.kind===q.kind);
     return `<div class="panel" style="margin-bottom:12px"><h3>${esc(q.label)} ${dpill(q.statut)}</h3><p class="hint">${esc(KIND_HELP[q.kind])}</p>
     ${docs.map(x=>`<div style="margin:6px 0">${viewBtn("/api/dfiles/"+x.id,x)} ${dpill(x.statut)}${x.note?` <span class="mute">— ${esc(x.note)}</span>`:""}${x.statut!=="validated"?` <button class="link-btn danger" data-act="d-del" data-id="${x.id}" aria-label="Retirer ${esc(x.name)}">×</button>`:""}</div>`).join("")}
-    ${docs.length<4?`<button class="btn small" data-act="d-add" data-k="${q.kind}">Ajouter un fichier (PDF, JPEG, PNG)</button>`:""}</div>`;}).join("");
+    ${docs.length<4?dzHtml({accept:"application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png",multiple:true,cls:"dz-direct",attrs:`data-dz="d-up" data-k="${q.kind}"`,title:"Déposez vos justificatifs ici",hint:"PDF, JPEG ou PNG · 5 Mo maximum · "+(4-docs.length)+" fichier"+(4-docs.length>1?"s":"")+" possible"+(4-docs.length>1?"s":"")}):""}</div>`;}).join("");
   return `<div class="page-head"><div><h2>Mes <span>droits</span></h2><p>Votre situation et vos justificatifs déterminent votre budget de subvention annuel.</p></div><button class="btn red" data-act="d-decl">${decl?"Modifier ma situation":"Renseigner ma situation"}</button></div>
   <div class="panel" style="margin-bottom:16px"><h3>Ma déclaration <span class="pill ${et[0]}">${et[1]}</span></h3>
   ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
@@ -1151,7 +1304,7 @@ function applyLogo(){
   });
 }
 /* icônes automatiques sur les boutons */
-const BTN_ICONS=[[/^(retirer|remettre)( de la vente| en vente)?$/i,"eye"],[/ajouter au panier|commander|panier/i,"cart"],[/supprimer|retirer|^×$/i,"trash"],[/refuser|non merci|annuler|fermer|ignorer/i,"x"],
+const BTN_ICONS=[[/^(retirer|remettre)( de la vente| en vente)?$/i,"eye"],[/ajouter au panier|commander|panier/i,"cart"],[/supprimer|retirer/i,"trash"],[/refuser|non merci|annuler|fermer|ignorer/i,"x"],
   [/se déconnecter/i,"logout"],[/se connecter|connexion/i,"login"],[/mot de passe|réinitialiser/i,"key"],[/export|télécharger|csv|pdf/i,"download"],
   [/modifier|éditer|changer/i,"edit"],[/importer|envoyer|joindre|fichier|photo|logo|image/i,"upload"],[/ouvrir|voir |^voir|aperçu/i,"eye"],[/imprimer/i,"print"],
   [/valider|accepter|marquer|enregistrer|remis|payé|je souhaite|confirmer|terminer/i,"check"],[/ajouter|nouveau|nouvelle|créer|renseigner|faire une|déclarer/i,"plus"],[/modifier|éditer|changer/i,"edit"]];
@@ -1164,6 +1317,14 @@ function decorate(){
     b.insertAdjacentHTML("afterbegin",ico(r[1]));
   });
 }
+function labelTables(){
+  document.querySelectorAll("main table:not([data-lab])").forEach(t=>{
+    t.dataset.lab="1";
+    const hs=Array.from(t.querySelectorAll("thead th")).map(h=>(h.textContent||"").trim());
+    if(!hs.length)return;
+    t.querySelectorAll("tbody tr,tfoot tr").forEach(tr=>{let i=0;Array.from(tr.children).forEach(td=>{const sp=td.colSpan||1;if(hs[i]&&sp===1)td.setAttribute("data-l",hs[i]);i+=sp;});});
+  });
+}
 function initUi(){
   try{initTheme();}catch(e){return;}
   if(typeof MutationObserver==="undefined")return;
@@ -1172,7 +1333,7 @@ function initUi(){
   const mb=document.getElementById("menu-btn");
   if(mb){mb.innerHTML=ico("menu")+'<span class="lbl">Menu</span>';mb.addEventListener("click",()=>{const o=document.body.classList.toggle("menu-open");mb.setAttribute("aria-expanded",o?"true":"false");});}
   window.addEventListener("hashchange",()=>document.body.classList.remove("menu-open"));
-  let q=0;const run=()=>{q=0;try{decorate();applyLogo();}catch(e){}};
+  let q=0;const run=()=>{q=0;try{decorate();labelTables();applyLogo();}catch(e){}};
   new MutationObserver(()=>{if(!q)q=requestAnimationFrame(run);}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
   run();
 }
@@ -1215,6 +1376,8 @@ const A={
   quick(d){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{statut:d.s},"Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());},
   "p-add"(){partnerForm();},
   "p-edit"(d){partnerForm(byId(db.partners,d.id));},
+  "p-cat"(d){const p=byId(db.partners,d.id);if(p)catalogModal(p);},
+  "cat-del"(d){openConfirm("Retirer le catalogue de ce prestataire ?","Retirer",async()=>{try{await api("DELETE","/api/catalogs/partner/"+d.id);await reload();renderChrome();render();toast("Catalogue retiré");}catch(e){toast(e.message);}});},
   "p-del"(d){const p=byId(db.partners,d.id);openConfirm(`Supprimer ${p.nom} et ses ${itemsOf(p.id).length} article(s) ? Les commandes déjà passées sont conservées.`,"Supprimer",async()=>{if(await act("DELETE","/api/partners/"+p.id,undefined,"Prestataire supprimé")){cart=cart.filter(c=>byId(db.items,c.itemId));saveCart();renderChrome();}});},
   "i-add"(d){itemForm(null,d.p);},
   "csv-import"(){importModal();},

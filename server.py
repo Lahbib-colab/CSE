@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS cv_requests (
 CREATE TABLE IF NOT EXISTS images (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created TEXT NOT NULL,
   UNIQUE(kind, owner_id));
+CREATE TABLE IF NOT EXISTS catalogs (
+  id TEXT PRIMARY KEY, partner_id TEXT NOT NULL UNIQUE REFERENCES partners(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id),
   statut TEXT NOT NULL, created TEXT, year INTEGER NOT NULL);
@@ -686,15 +689,18 @@ def user_out(r, last=None, docs=None, bar=None):
 
 def attach_images(conn, partners, items):
     m = {(r["kind"], r["owner_id"]): r["id"] for r in conn.execute("SELECT kind,owner_id,id FROM images")}
+    cats = {r["partner_id"]: {"id": r["id"], "name": r["name"], "mime": r["mime"], "size": r["size"]}
+            for r in conn.execute("SELECT id,partner_id,name,mime,size FROM catalogs")}
     for p in partners:
         p["img"] = m.get(("partners", p["id"]))
+        p["catalogue"] = cats.get(p["id"])
     for i in items:
         i["img"] = m.get(("items", i["id"]))
 
 
 def partner_out(r):
     return {"id": r["id"], "nom": r["nom"], "cat": r["cat"], "desc": r["descr"], "avantage": r["avantage"],
-            "conditions": r["conditions"], "contact": r["contact"], "actif": bool(r["actif"]), "img": None}
+            "conditions": r["conditions"], "contact": r["contact"], "actif": bool(r["actif"]), "img": None, "catalogue": None}
 
 
 def item_out(r):
@@ -1323,6 +1329,35 @@ def delete_image(ctx, kind, oid):
     return {"ok": True}
 
 
+def upload_catalog(ctx, pid):
+    data = ctx.raw
+    if not data:
+        raise ApiError(400, "Fichier vide.")
+    if detect_mime(data) != "application/pdf":
+        raise ApiError(400, "Le catalogue doit être un fichier PDF. Pour un fichier CSV ou Excel, utilisez l’import d’articles.")
+    name, cid = clean_name(ctx.filename), new_id()
+    with tx(ctx.conn) as conn:
+        if not conn.execute("SELECT 1 FROM partners WHERE id=?", (pid,)).fetchone():
+            raise ApiError(404, "Prestataire introuvable.")
+        conn.execute("DELETE FROM catalogs WHERE partner_id=?", (pid,))
+        conn.execute("INSERT INTO catalogs(id,partner_id,name,mime,size,data,created) VALUES (?,?,?,?,?,?,?)",
+                     (cid, pid, name, "application/pdf", len(data), data, now_iso()))
+    return {"id": cid, "name": name}
+
+
+def get_catalog(ctx, cid):
+    r = ctx.conn.execute("SELECT c.*, p.actif FROM catalogs c JOIN partners p ON p.id=c.partner_id WHERE c.id=?", (cid,)).fetchone()
+    if not r or (ctx.user["role"] != "admin" and not r["actif"]):
+        raise ApiError(404, "Catalogue introuvable.")
+    return Raw(bytes(r["data"]), r["mime"], inline_headers(r["name"]))
+
+
+def delete_catalog(ctx, pid):
+    with tx(ctx.conn) as conn:
+        conn.execute("DELETE FROM catalogs WHERE partner_id=?", (pid,))
+    return {"ok": True}
+
+
 def get_logo(ctx, iid):
     r = ctx.conn.execute("SELECT mime,data FROM images WHERE id=? AND kind='site'", (iid,)).fetchone()
     if not r:
@@ -1481,6 +1516,9 @@ route("POST", r"/api/me/password", change_password, "user")
 route("POST", r"/api/orders", create_order, "user")
 route("PATCH", r"/api/orders/([0-9a-f]+)", set_order_status, "user")
 route("POST", r"/api/images/(partners|items|site)/([\w-]+)", upload_image, "admin")
+route("POST", r"/api/catalogs/partner/([\w-]+)", upload_catalog, "admin")
+route("DELETE", r"/api/catalogs/partner/([\w-]+)", delete_catalog, "admin")
+route("GET", r"/api/catalogs/([\w-]+)", get_catalog, "user")
 route("GET", r"/api/logo/([0-9a-f]+)", get_logo, None)
 route("DELETE", r"/api/images/(partners|items|site)/([\w-]+)", delete_image, "admin")
 route("GET", r"/api/images/([0-9a-f]+)", get_image, "user")
@@ -1666,7 +1704,7 @@ class Handler(BaseHTTPRequestHandler):
             origin = self.headers.get("Origin")
             if origin and urlparse(origin).netloc != self.headers.get("Host"):
                 raise ApiError(403, "Origine refusée.")
-            if fn in (upload_file, upload_droits_file, upload_image):
+            if fn in (upload_file, upload_droits_file, upload_image, upload_catalog):
                 ctx.raw = self.read_raw()
                 ctx.filename = self.headers.get("X-Filename")
             else:

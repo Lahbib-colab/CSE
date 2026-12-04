@@ -125,3 +125,10 @@ Comptes d’essai (affichés sur l’écran de connexion) : `admin@cse.test` / `
 - Icônes sur le menu et sur les boutons d’action.
 - **Logo** : Administration → Contenu du site → « Modifier les coordonnées et le logo » (JPEG ou PNG, 2 Mo maximum). Il s’affiche dans l’en-tête et sur l’écran de connexion.
 - **Mode sombre** : bouton lune/soleil dans l’en-tête ; le choix est mémorisé dans le navigateur (par défaut, celui de l’appareil).
+
+## Glisser-déposer, catalogues (CSV, Excel, PDF) et affichage mobile
+
+- **Glisser-déposer** : tous les envois de fichiers (justificatifs de droits, pièces jointes des remboursements, logos et photos, catalogues) se font en déposant le fichier sur la zone prévue, ou en touchant la zone pour parcourir. Sur la page « Mes droits », chaque justificatif a sa zone de dépôt (jusqu’à 4 fichiers PDF, JPEG ou PNG).
+- **Import de catalogue** (Administration → Articles → « Importer un catalogue ») : déposez un fichier **CSV** ou **Excel (.xlsx, première feuille)** ; un aperçu indique ce qui sera ajouté ou mis à jour avant validation. Le format ancien `.xls` n’est pas lu : l’enregistrer en `.xlsx` ou CSV. Un **PDF** déposé au même endroit est rattaché au prestataire choisi.
+- **Catalogue PDF d’un prestataire** : « Catalogue PDF » sur la carte du prestataire (administrateur) ; les salariés le consultent dans le site (« Consulter le catalogue PDF ») sans quitter la page. Stockage côté serveur dans la table `catalogs`, 5 Mo maximum.
+- **Affichage adapté** : grilles fluides, tableaux transformés en fiches sur téléphone (aucun défilement horizontal), fenêtres en panneau plein écran en bas, champs à 16 px (pas de zoom automatique sur iPhone), zones tactiles de 44 px, marges de sécurité des écrans à encoche. Vérifié de 320 à 1440 px de large.
