@@ -419,10 +419,10 @@ function vAdminArticles(){
 }
 function vAdminSalaries(){
   return `<div class="page-head"><div><h2>Gestion des <span>salariés</span></h2><p>Comptes de connexion des salariés et des administrateurs.</p></div><button class="btn red" data-act="u-add">Ajouter un salarié</button></div>
-  <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Matricule</th><th>Rôle</th><th class="r">Économies</th><th>Dernière connexion</th><th></th></tr></thead><tbody>
-  ${db.users.map(u=>`<tr><td><b>${esc(u.nom)}</b>${u.actif?"":' <span class="pill bad">Désactivé</span>'}</td><td>${esc(u.email)}</td><td>${esc(u.mat||"—")}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
+  <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th class="r">Économies</th><th>Dernière connexion</th><th class="ac"></th></tr></thead><tbody>
+  ${db.users.map(u=>`<tr><td class="emp"><b>${esc(u.nom)}${u.actif?"":' <span class="pill bad">Désactivé</span>'}</b><span>${esc(u.mat||(u.role==="admin"?"Administrateur":"—"))}</span></td><td>${esc(u.email)}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
   <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))}</td><td>${esc(fmtStamp(u.lastLogin))}</td>
-  <td class="actions"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button>${u.id!==cur.id?`<button class="link-btn" data-act="u-reset" data-id="${u.id}">Réinitialiser le mot de passe</button>`:""}<button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button></td></tr>`).join("")}
+  <td class="actions"><div class="act-row"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button>${u.id!==cur.id?`<button class="link-btn" data-act="u-reset" data-id="${u.id}" title="Réinitialiser le mot de passe" aria-label="Réinitialiser le mot de passe de ${esc(u.nom)}">Mot de passe</button><button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button>`:""}</div></td></tr>`).join("")}
   </tbody></table></div><p class="mute" style="margin-top:10px;font-size:13px">Les mots de passe sont stockés sous forme d’empreinte PBKDF2 salée, jamais en clair.</p>`;
 }
 const CONTENT={

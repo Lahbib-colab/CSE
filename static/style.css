@@ -762,3 +762,9 @@ body:has(#app[hidden]) .bot-fab,body:has(#app[hidden]) .bot{display:none}
 }
 @media print{.bot-fab,.bot{display:none!important}}
 @media (prefers-reduced-motion:reduce){.bot,.bot-fab{animation:none;transition:none}}
+.act-row{display:flex;flex-wrap:wrap;gap:2px 6px;justify-content:flex-end;align-items:center;max-width:300px;margin-left:auto}
+.act-row .link-btn{white-space:nowrap}
+@media (max-width:760px){.act-row{justify-content:flex-start;max-width:none;margin-left:0;width:100%;gap:2px 2px}}
+th.ac{width:310px}
+@media (max-width:1100px){th.ac{width:250px}.act-row{max-width:240px}}
+@media (max-width:760px){th.ac{width:auto}}
