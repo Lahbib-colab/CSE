@@ -1570,16 +1570,17 @@ def cancel_refund(ctx, rid):
         r = conn.execute("SELECT * FROM refunds WHERE id=?", (rid,)).fetchone()
         if not r or r["user_id"] != ctx.user["id"]:
             raise ApiError(404, "Demande introuvable.")
-        if r["statut"] != "pending":
-            raise ApiError(409, "Seule une demande en attente peut être annulée.")
-        conn.execute("UPDATE refunds SET statut='cancelled' WHERE id=?", (rid,))
+        if r["statut"] not in ("pending", "approved"):
+            raise ApiError(409, "Seule une demande en attente ou acceptée (pas encore remboursée) peut être annulée. Contactez le CSE pour un remboursement déjà versé.")
+        # l'annulation retire le montant accordé : le plafond annuel du salarié est rétabli
+        conn.execute("UPDATE refunds SET statut='cancelled', accorde_c=0, processed=? WHERE id=?", (now_iso(), rid))
     return {"ok": True}
 
 
 def process_refund(ctx, rid):
     b = ctx.body
     st = b.get("statut")
-    if st not in ("pending", "approved", "paid", "refused"):
+    if st not in ("pending", "approved", "paid", "refused", "cancelled"):
         raise ApiError(400, "Décision inconnue.")
     reponse = v_str(b, "reponse", "Message", 500)
     ok = st in ("approved", "paid")

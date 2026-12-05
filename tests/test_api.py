@@ -377,6 +377,29 @@ class ApiTests(unittest.TestCase):
         mine = [x for x in c.call("GET", "/api/bootstrap")[1]["db"]["refunds"] if x["id"] == r["id"]][0]
         self.assertEqual(mine["accorde"], 40.0)
 
+    def test_refund_cancellation(self):
+        a = self.admin()
+        c = self.sal()
+        mk = lambda t, j: c.call("POST", "/api/refunds", {"type": "sortie", "titre": t, "date": "2026-01-10", "justif": j})[1]["id"]
+        # annulation d'une demande en attente
+        r1 = mk("A", "J-A")
+        self.assertEqual(c.call("POST", "/api/refunds/%s/cancel" % r1, {})[0], 200)
+        # annulation par le salarié d'une demande acceptée : le plafond est rétabli
+        r2 = mk("B", "J-B")
+        a.call("PUT", "/api/refunds/" + r2, {"statut": "approved", "montant": 60})
+        self.assertEqual(c.call("POST", "/api/refunds/%s/cancel" % r2, {})[0], 200)
+        mine = {x["id"]: x for x in c.call("GET", "/api/bootstrap")[1]["db"]["refunds"]}
+        self.assertEqual((mine[r2]["statut"], mine[r2]["accorde"]), ("cancelled", 0))
+        # une demande remboursée ne s'annule plus côté salarié, mais l'administrateur le peut
+        r3 = mk("C", "J-C")
+        a.call("PUT", "/api/refunds/" + r3, {"statut": "paid", "montant": 60})
+        self.assertEqual(c.call("POST", "/api/refunds/%s/cancel" % r3, {})[0], 409)
+        self.assertEqual(a.call("PUT", "/api/refunds/" + r3, {"statut": "cancelled", "reponse": "Erreur de saisie"})[0], 200)
+        mine = {x["id"]: x for x in c.call("GET", "/api/bootstrap")[1]["db"]["refunds"]}
+        self.assertEqual((mine[r3]["statut"], mine[r3]["accorde"], mine[r3]["reponse"]), ("cancelled", 0, "Erreur de saisie"))
+        # déjà annulée : plus d'annulation
+        self.assertEqual(c.call("POST", "/api/refunds/%s/cancel" % r3, {})[0], 409)
+
     def test_refund_validation(self):
         c = self.sal()
         base = {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 20, "justif": "T-1"}

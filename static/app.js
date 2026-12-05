@@ -591,7 +591,7 @@ function vRemboursements(){
   ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)}${rulesOf(r.type).parPersonne?" · "+(r.personnes||1)+" pers.":""} · ${esc(fmtDay(r.date))}</span>${r.justif||(r.files||[]).length?`<div style="margin-top:4px;font-size:13px">${r.justif?`<span class="mute">Justificatif : ${esc(r.justif)}</span><br>`:""}${fileLinks(r,true)}</div>`:""}</td>
     <td class="r num">${r.montant>0?money(r.montant):"—"}</td><td class="r num">${rAmount(r)}</td>
     <td>${rpill(r.statut)}${r.reponse?`<br><span class="mute" style="font-size:12px">${esc(r.reponse)}</span>`:""}</td>
-    <td class="actions">${r.statut==="pending"?`${(r.files||[]).length<5?`<button class="link-btn" data-act="r-attach" data-id="${r.id}">Ajouter une pièce</button>`:""}<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Vous n’avez pas encore fait de demande.</td></tr>'}
+    <td class="actions">${r.statut==="pending"?`${(r.files||[]).length<5?`<button class="link-btn" data-act="r-attach" data-id="${r.id}">Ajouter une pièce</button>`:""}<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:(r.statut==="approved"?`<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:"")}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Vous n’avez pas encore fait de demande.</td></tr>'}
   </tbody></table></div>`;
 }
 function vAdminRemboursements(){
@@ -610,7 +610,7 @@ function vAdminRemboursements(){
   ${list.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="emp"><b>${esc(userName(r.userId))}</b><span>${esc((byId(db.users,r.userId)||{}).mat||"")}</span></td>
     <td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)}${rulesOf(r.type).parPersonne?" · "+(r.personnes||1)+" pers.":""} · ${esc(fmtDay(r.date))}</span>${r.note?`<br><span class="mute" style="font-size:12px">${esc(r.note)}</span>`:""}</td>
     <td class="r num">${r.montant>0?money(r.montant):"—"}</td><td class="r num">${rAmount(r)}</td><td>${r.justif?esc(r.justif)+"<br>":""}${fileLinks(r,false)||(r.justif?"":'<span class="mute">Aucun</span>')}</td><td>${rpill(r.statut)}</td>
-    <td class="actions"><button class="btn small" data-act="r-process" data-id="${r.id}">Traiter</button></td></tr>`).join("")||'<tr><td colspan="8" class="empty">Aucune demande.</td></tr>'}
+    <td class="actions"><div class="act-row"><button class="btn small" data-act="r-process" data-id="${r.id}">Traiter</button>${r.statut==="approved"||r.statut==="paid"?`<button class="link-btn danger" data-act="r-admin-cancel" data-id="${r.id}">Annuler</button>`:""}</div></td></tr>`).join("")||'<tr><td colspan="8" class="empty">Aucune demande.</td></tr>'}
   </tbody></table></div></div>`;
 }
 function refundForm(){
@@ -653,6 +653,12 @@ function ruleForm(t){
       if(v.taux>100)return "Le taux ne peut pas dépasser 100 %.";
       if(ru.parPersonne&&!(Number.isInteger(v.maxPers)&&v.maxPers>=1&&v.maxPers<=10))return "Le nombre de personnes doit être un entier entre 1 et 10.";
       return save("PUT","/api/rules/"+t,v,"Règle enregistrée");
+    }});
+}
+function cancelRefundForm(r){
+  openForm({title:"Annuler "+r.ref,values:{reponse:""},fields:[
+    {k:"reponse",label:"Message au salarié (facultatif)",type:"textarea",ph:"Ex. Erreur de saisie, justificatif à représenter.",hint:"Le remboursement de "+money(r.accorde)+" accordé à ce salarié est retiré et son plafond annuel est rétabli."}],
+    onSave(v){      return save("PUT","/api/refunds/"+r.id,{statut:"cancelled",reponse:v.reponse},"Demande "+r.ref+" annulée");
     }});
 }
 function processForm(r){
@@ -1491,7 +1497,8 @@ const A={
   "f-del"(d){openConfirm("Retirer cette pièce jointe ?","Retirer",()=>{act("DELETE","/api/files/"+d.id,undefined,"Pièce retirée");});},
   "u-reset"(d){const u=byId(db.users,d.id);openConfirm("Générer un mot de passe provisoire pour "+u.nom+" ? Ses sessions en cours seront fermées.","Réinitialiser",async()=>{
     try{const r=await api("POST","/api/users/"+u.id+"/reset",{});try{await reload();}catch(e){}render();showTemp(r);}catch(e){toast(e.message);}});},
-  "r-cancel"(d){openConfirm("Annuler cette demande de remboursement ?","Annuler la demande",()=>{act("POST","/api/refunds/"+d.id+"/cancel",{},"Demande annulée");});},
+  "r-cancel"(d){const r0=byId(db.refunds,d.id);openConfirm(r0&&r0.statut==="approved"?"Annuler cette demande acceptée ? Le remboursement accordé sera retiré.":"Annuler cette demande de remboursement ?","Annuler la demande",()=>{act("POST","/api/refunds/"+d.id+"/cancel",{},"Demande annulée");});},
+  "r-admin-cancel"(d){const r=byId(db.refunds,d.id);if(r)cancelRefundForm(r);},
   "r-process"(d){processForm(byId(db.refunds,d.id));},
   "rule-edit"(d){ruleForm(d.t);},
   "i-edit"(d){itemForm(byId(db.items,d.id));},

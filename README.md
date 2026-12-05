@@ -177,3 +177,7 @@ Pour être à l’abri de toute erreur de manipulation, placez la base **hors du
 ## Montant d'un remboursement
 
 Le salarié ne saisit **aucun montant** : il indique la référence de son justificatif et/ou le joint. L’administrateur relève le **montant payé** sur le justificatif dans « Traiter » ; si le « montant accordé » est laissé vide, le taux et les plafonds de la règle (ASC par personne du foyer comprises) sont appliqués automatiquement.
+
+## Annulation d'un remboursement
+
+Le salarié peut annuler une demande **en attente** ou **acceptée mais pas encore remboursée** (le montant accordé est retiré et son plafond annuel rétabli). L’administrateur peut annuler à tout moment une demande acceptée ou remboursée (bouton « Annuler » dans la liste, avec un message facultatif au salarié). Une demande déjà remboursée ne s’annule que par l’administrateur.
