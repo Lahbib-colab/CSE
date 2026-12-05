@@ -163,3 +163,13 @@ Les ASC (activités sportives et culturelles) se calculent **par personne du foy
 ## Connexions simultanées
 
 Le serveur gère un grand nombre de connexions en parallèle (threads, SQLite en mode WAL, verrou d’écriture unique, file d’attente de 256 connexions). Essai de charge : 120 salariés connectés en même temps passent 360 commandes et 360 messages pendant que l’administrateur valide et enregistre des paiements, sans erreur et sans numéro de commande en double.
+
+## Mettre à jour le site sans perdre les utilisateurs
+
+Tous les comptes, commandes, remboursements et justificatifs sont dans **un seul fichier** : `data/cse.sqlite3` (dossier `data/`). Le zip de mise à jour **ne contient jamais ce dossier**.
+
+1. Arrêtez le serveur et **copiez `data/cse.sqlite3`** par précaution.
+2. Décompressez le zip **par-dessus** le dossier existant (fusionner / remplacer les fichiers) : ne supprimez pas l’ancien dossier et ne remplacez pas `data/`.
+3. Relancez : les nouvelles colonnes sont ajoutées automatiquement à la base, sans perte de données.
+
+Pour être à l’abri de toute erreur de manipulation, placez la base **hors du dossier du site** : définissez `CSE_DB=/chemin/stable/cse.sqlite3` (ou, avec Docker, montez un volume `-v cse-data:/app/data`). Les identifiants administrateur initiaux (`CSE_ADMIN_EMAIL` / `CSE_ADMIN_PASSWORD`) ne servent qu’à la première création.
