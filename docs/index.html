@@ -1517,7 +1517,7 @@ function vAdminCommandes(){
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
     <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span>${orderOut(o).includes(l)?' <span class="pill bad">indisponible</span>':""}</div>`).join("")}</td>
     <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">${money(t.sub)}</td>
-    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td>
+    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}"${o.paid?` disabled title="Commande payée et remise : statut définitif"`:""}>${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td>
     <td class="actions">${payCell(o)}</td></tr>`;}).join("")||`<tr><td colspan="7" class="empty">Aucune commande.</td></tr>`}
   </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">${money(T.sub)}</td><td></td><td></td></tr></tfoot>`:""}</table></div>`;
 }
@@ -2289,7 +2289,7 @@ function orderDocPdf(o,kind){
   pdf.pages.forEach((p,i)=>{pdf.cur=p;pdf.line(M,40,R,40,0.5,[0.85,0.85,0.85]);pdf.text(M,28,(s.nom||"CSE")+" · "+num,8,{color:MUTE});pdf.text(R,28,"Page "+(i+1)+" / "+pdf.pages.length,8,{align:"right",color:MUTE});});
   return pdf.build();
 }
-const payCell=o=>o.paid?`<span class="pill ok">Payée</span> <button class="link-btn" data-act="unpay" data-id="${o.id}">Annuler</button>`:(DOC_OK(o)?`<button class="btn small" data-act="pay" data-id="${o.id}">Marquer payée</button>`:`<span class="mute">—</span>`);
+const payCell=o=>o.paid?`<span class="pill ok">Payée · remise</span>`:(DOC_OK(o)?`<button class="btn small" data-act="pay" data-id="${o.id}">Marquer payée</button>`:`<span class="mute">—</span>`);
 let docCur=null;
 function showOrderDoc(id,kind){
   const o=byId(db.orders,id);
@@ -2596,12 +2596,11 @@ const A={
     const o={id:uid(),ref:nextRef(),userId:cur.id,statut:"pending",date:new Date().toISOString(),lines};
     db.orders.push(o);saveDb();cart=[];saveCart();toast("Commande "+o.ref+" envoyée au CSE");go("commandes");
   },
-  cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{const o=byId(db.orders,d.id);if(o&&(o.statut==="pending"||(orderOut(o).length&&!o.paid))){o.statut="cancelled";o.paid=null;saveDb();render();toast("Commande annulée");}});},
+  cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{const o=byId(db.orders,d.id);if(o&&!o.paid&&(o.statut==="pending"||orderOut(o).length)){o.statut="cancelled";o.paid=null;saveDb();render();toast("Commande annulée");}});},
   "doc-view"(d){showOrderDoc(d.id,d.k);},"doc-print"(){printOrderDoc();},"doc-dl"(){if(docCur)saveFile(docCur.blob,docCur.name);},
-  pay(d){const o=byId(db.orders,d.id);if(o&&DOC_OK(o)){o.paid=new Date().toISOString();saveDb();render();toast("Commande "+o.ref+" : paiement enregistré");}},
-  unpay(d){const o=byId(db.orders,d.id);if(o){o.paid=null;saveDb();render();toast("Commande "+o.ref+" : paiement retiré");}},
-  "drop-un"(d){const o=byId(db.orders,d.id);if(!o)return;openConfirm("Retirer l’article indisponible ?","Retirer de la commande",()=>{o.lines=o.lines.filter(l=>!lineOut(l));if(!o.lines.length){o.statut="cancelled";o.paid=null;}saveDb();render();toast("Commande "+o.ref+(o.statut==="cancelled"?" annulée (plus aucun article)":" mise à jour"));});},
-  quick(d){const o=byId(db.orders,d.id);if(o){o.statut=d.s;if(d.s==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());}},
+  pay(d){const o=byId(db.orders,d.id);if(o&&DOC_OK(o)&&!o.paid){o.paid=new Date().toISOString();o.statut="delivered";saveDb();render();toast("Commande "+o.ref+" : paiement enregistré");}},
+  "drop-un"(d){const o=byId(db.orders,d.id);if(!o||o.paid)return;openConfirm("Retirer l’article indisponible ?","Retirer de la commande",()=>{o.lines=o.lines.filter(l=>!lineOut(l));if(!o.lines.length){o.statut="cancelled";o.paid=null;}saveDb();render();toast("Commande "+o.ref+(o.statut==="cancelled"?" annulée (plus aucun article)":" mise à jour"));});},
+  quick(d){const o=byId(db.orders,d.id);if(o&&o.paid)return;if(o){o.statut=d.s;if(d.s==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());}},
   "p-add"(){partnerForm();},
   "p-edit"(d){partnerForm(byId(db.partners,d.id));},
   "p-cat"(d){const p=byId(db.partners,d.id);if(p)catalogModal(p);},
@@ -2636,7 +2635,7 @@ const A={
   "site-edit"(){siteForm();},
   "reset-db"(){openConfirm(remote?"Recréer la base de test pour tous les utilisateurs ? Toutes les données actuelles seront remplacées.":"Recréer la base de test ? Les modifications faites ici seront perdues.","Réinitialiser",async()=>{const email=cur.email;await seedDb();cur=db.users.find(u=>u.email===email)||db.users[0];store.set("cse_session",cur.id,true);loadCart();renderChrome();render();toast("Base de test réinitialisée");});}
 };
-const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i){i.stock=el.value;saveDb();render();const n=i.stock==="ok"?0:db.orders.filter(o=>(o.statut==="pending"||o.statut==="validated")&&o.lines.some(l=>l.itemId===i.id)).length;toast(i.nom+" : "+STOCK[i.stock].toLowerCase()+(n?" · "+n+" commande"+(n>1?"s":"")+" concernée"+(n>1?"s":"")+", salariés prévenus":""));}},setstatus(d,el){const o=byId(db.orders,d.id);if(o){o.statut=el.value;if(el.value==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[o.statut].toLowerCase());}}};
+const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i){i.stock=el.value;saveDb();render();const n=i.stock==="ok"?0:db.orders.filter(o=>(o.statut==="pending"||o.statut==="validated")&&o.lines.some(l=>l.itemId===i.id)).length;toast(i.nom+" : "+STOCK[i.stock].toLowerCase()+(n?" · "+n+" commande"+(n>1?"s":"")+" concernée"+(n>1?"s":"")+", salariés prévenus":""));}},setstatus(d,el){const o=byId(db.orders,d.id);if(o&&o.paid){toast("Commande payée et remise : elle ne peut plus être modifiée ni annulée.");render();return;}if(o){o.statut=el.value;if(el.value==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[o.statut].toLowerCase());}}};
 
 /* ================= Événements ================= */
 const view=$("view");

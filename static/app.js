@@ -403,7 +403,7 @@ function vAdminCommandes(){
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
     <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span>${orderOut(o).includes(l)?' <span class="pill bad">indisponible</span>':""}</div>`).join("")}</td>
     <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">${money(t.sub)}</td>
-    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td>
+    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}"${o.paid?` disabled title="Commande payée et remise : statut définitif"`:""}>${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td>
     <td class="actions">${payCell(o)}</td></tr>`;}).join("")||`<tr><td colspan="7" class="empty">Aucune commande.</td></tr>`}
   </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">${money(T.sub)}</td><td></td><td></td></tr></tfoot>`:""}</table></div>`;
 }
@@ -1151,7 +1151,7 @@ function orderDocPdf(o,kind){
   pdf.pages.forEach((p,i)=>{pdf.cur=p;pdf.line(M,40,R,40,0.5,[0.85,0.85,0.85]);pdf.text(M,28,(s.nom||"CSE")+" · "+num,8,{color:MUTE});pdf.text(R,28,"Page "+(i+1)+" / "+pdf.pages.length,8,{align:"right",color:MUTE});});
   return pdf.build();
 }
-const payCell=o=>o.paid?`<span class="pill ok">Payée</span> <button class="link-btn" data-act="unpay" data-id="${o.id}">Annuler</button>`:(DOC_OK(o)?`<button class="btn small" data-act="pay" data-id="${o.id}">Marquer payée</button>`:`<span class="mute">—</span>`);
+const payCell=o=>o.paid?`<span class="pill ok">Payée · remise</span>`:(DOC_OK(o)?`<button class="btn small" data-act="pay" data-id="${o.id}">Marquer payée</button>`:`<span class="mute">—</span>`);
 let docCur=null;
 function showOrderDoc(id,kind){
   const o=byId(db.orders,id);
@@ -1481,7 +1481,6 @@ const A={
   cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{act("PATCH","/api/orders/"+d.id,{statut:"cancelled"},"Commande annulée");});},
   "doc-view"(d){showOrderDoc(d.id,d.k);},"doc-print"(){printOrderDoc();},"doc-dl"(){if(docCur)saveFile(docCur.blob,docCur.name);},
   pay(d){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{paid:true},"Commande "+o.ref+" : paiement enregistré");},
-  unpay(d){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{paid:false},"Commande "+o.ref+" : paiement retiré");},
   "drop-un"(d){const o=byId(db.orders,d.id);if(!o)return;openConfirm("Retirer l’article indisponible ?","Retirer de la commande",()=>{act("PATCH","/api/orders/"+o.id,{dropUnavailable:true},"Commande "+o.ref+" mise à jour");});},
   quick(d){const o=byId(db.orders,d.id);if(o)act("PATCH","/api/orders/"+o.id,{statut:d.s},"Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());},
   "p-add"(){partnerForm();},

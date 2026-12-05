@@ -199,13 +199,13 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"statut": "validated"})[0], 200)
         self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"paid": True})[0], 200)
         mine = [o for o in c.call("GET", "/api/bootstrap")[1]["db"]["orders"] if o["id"] == oid][0]
-        self.assertEqual(mine["statut"], "validated")
+        # payée = remise au salarié
+        self.assertEqual(mine["statut"], "delivered")
         self.assertTrue(mine["paid"])
-        # un changement de statut conserve le paiement ; l'annulation le retire
-        a.call("PATCH", "/api/orders/" + oid, {"statut": "ready"})
-        mine = [o for o in c.call("GET", "/api/bootstrap")[1]["db"]["orders"] if o["id"] == oid][0]
-        self.assertTrue(mine["paid"])
-        self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"paid": False})[0], 200)
+        # commande payée : définitive, ni changement de statut, ni annulation, ni retrait du paiement
+        for body in ({"statut": "ready"}, {"statut": "cancelled"}, {"paid": False}):
+            self.assertEqual(a.call("PATCH", "/api/orders/" + oid, body)[0], 409, body)
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 409)
         self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {})[0], 400)
 
     def test_order_unavailable_item(self):
@@ -217,6 +217,9 @@ class ApiTests(unittest.TestCase):
         # rien à retirer tant que tout est disponible
         self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})[0], 409)
         a.call("PATCH", "/api/orders/" + oid, {"statut": "validated"})
+        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc5", "qte": 1}]})
+        oid2 = r["id"]
+        a.call("PATCH", "/api/orders/" + oid2, {"statut": "validated"})
         self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 403)
         self.assertEqual(a.call("PUT", "/api/items/i_ugc1", {"stock": "rupture"})[0], 200)
         # le salarié peut retirer l'article en rupture d'une commande validée
@@ -228,10 +231,9 @@ class ApiTests(unittest.TestCase):
         a.call("PATCH", "/api/orders/" + oid, {"paid": True})
         a.call("PUT", "/api/items/i_ugc5", {"stock": "indispo"})
         self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})[0], 409)
-        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 403)
-        a.call("PATCH", "/api/orders/" + oid, {"paid": False})
-        # plus aucun article : la commande est annulée
-        st, r = c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 409)
+        # une commande validée (non payée) dont l'unique article devient indisponible : elle est annulée
+        st, r = c.call("PATCH", "/api/orders/" + oid2, {"dropUnavailable": True})
         self.assertEqual((st, r.get("cancelled")), (200, True), r)
         a.call("PUT", "/api/items/i_ugc1", {"stock": "ok"})
         a.call("PUT", "/api/items/i_ugc5", {"stock": "ok"})

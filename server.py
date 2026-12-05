@@ -1022,6 +1022,9 @@ def set_order_status(ctx, oid):
         o = conn.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
         if not o or (ctx.user["role"] != "admin" and o["user_id"] != ctx.user["id"]):
             raise ApiError(404, "Commande introuvable.")
+        if o["paid_at"]:
+            # commande payée = remise au salarié : définitive, ni annulation ni changement de statut
+            raise ApiError(409, "Cette commande est payée et remise au salarié : elle ne peut plus être modifiée ni annulée.")
         if ctx.user["role"] != "admin":
             if "paid" in b:
                 raise ApiError(403, "Seul le CSE enregistre un paiement.")
@@ -1029,25 +1032,20 @@ def set_order_status(ctx, oid):
             if drop:
                 if not un:
                     raise ApiError(409, "Aucun article de cette commande n’est indisponible.")
-                if o["paid_at"]:
-                    raise ApiError(409, "Cette commande est déjà payée : contactez le CSE pour la modifier.")
                 conn.execute("DELETE FROM order_lines WHERE id IN (%s)" % ",".join("?" * len(un)), [r["id"] for r in un])
                 left = conn.execute("SELECT COUNT(*) c FROM order_lines WHERE order_id=?", (oid,)).fetchone()["c"]
                 if left == 0:
-                    conn.execute("UPDATE orders SET statut='cancelled', paid_at=NULL WHERE id=?", (oid,))
+                    conn.execute("UPDATE orders SET statut='cancelled' WHERE id=?", (oid,))
                 return {"ok": True, "cancelled": left == 0}
-            if st != "cancelled" or not (o["statut"] == "pending" or (un and not o["paid_at"])):
+            if st != "cancelled" or not (o["statut"] == "pending" or un):
                 raise ApiError(403, "Seule une commande en attente (ou contenant un article indisponible) peut être annulée.")
         elif drop:
             raise ApiError(403, "Action réservée au salarié.")
-        new_st = st or o["statut"]
-        if "paid" in b and b["paid"] and new_st in ("pending", "cancelled"):
-            raise ApiError(409, "Validez la commande avant d’enregistrer son paiement.")
-        paid = o["paid_at"]
-        if "paid" in b:
-            paid = now_iso() if b["paid"] else None
-        if new_st == "cancelled":
-            paid = None
+        new_st, paid = st or o["statut"], None
+        if b.get("paid") is True:
+            if new_st in ("pending", "cancelled"):
+                raise ApiError(409, "Validez la commande avant d’enregistrer son paiement.")
+            paid, new_st = now_iso(), "delivered"  # payée = remise au salarié
         conn.execute("UPDATE orders SET statut=?, paid_at=? WHERE id=?", (new_st, paid, oid))
     return {"ok": True}
 

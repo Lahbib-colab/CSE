@@ -181,3 +181,7 @@ Le salarié ne saisit **aucun montant** : il indique la référence de son justi
 ## Annulation d'un remboursement
 
 Le salarié peut annuler une demande **en attente** ou **acceptée mais pas encore remboursée** (le montant accordé est retiré et son plafond annuel rétabli). L’administrateur peut annuler à tout moment une demande acceptée ou remboursée (bouton « Annuler » dans la liste, avec un message facultatif au salarié). Une demande déjà remboursée ne s’annule que par l’administrateur.
+
+## Commande payée = remise au salarié
+
+Quand l’administrateur marque une commande « Payée », elle passe automatiquement à « Remise » et devient **définitive** : ni changement de statut, ni annulation, ni retrait du paiement (serveur : réponse 409 ; liste des commandes : statut verrouillé).
