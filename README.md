@@ -147,3 +147,7 @@ Pour toute autre question, « Contacter un membre du CSE » envoie un message (5
 ## Bon de commande et facture
 
 À la validation d’une commande par le CSE, le salarié obtient dans « Mes commandes » un **bon de commande PDF** (aperçu, impression, téléchargement). L’administrateur enregistre le paiement (« Marquer payée » dans Gestion des commandes) : une **facture PDF « PAYÉE »** est alors disponible. Les PDF sont générés dans le navigateur ; l’API `PATCH /api/orders/<id>` accepte `{"paid": true|false}` (administrateur, commande validée ou au-delà) et `paid` figure dans les commandes renvoyées.
+
+## Article en rupture dans une commande
+
+Quand un article passe en rupture, indisponible ou est retiré de la boutique, les salariés ayant une commande en attente ou validée contenant cet article sont prévenus (bandeau sur l’accueil et dans « Mes commandes », article marqué « Indisponible »). Ils peuvent retirer l’article (`PATCH /api/orders/<id>` avec `{"dropUnavailable": true}` ; la commande est annulée s’il ne reste rien) ou annuler la commande. Une commande déjà payée ne se modifie qu’auprès du CSE. L’administrateur voit le nombre de commandes concernées au changement de stock et le repère dans la liste des commandes.

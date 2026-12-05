@@ -779,6 +779,11 @@ th.ac{width:310px}
 @media (min-width:1041px) and (max-width:1200px){th,td{padding:11px 9px}thead th{font-size:11.5px;letter-spacing:.04em}.act-row{gap:2px 2px}}
 .order-docs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 18px 16px}
 .order-docs .pill{white-space:nowrap}
+.alert-rup{background:var(--soft,#FDF6F8);border:1.5px solid #C60D3F;border-left-width:5px;border-radius:10px;padding:12px 16px;margin:0 0 14px;font-size:14px;line-height:1.5}
+.alert-rup b{color:#C60D3F}
+.alert-rup a{font-weight:600}
+.rup-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.order .alert-rup{margin:0 16px 14px}
 </style>
 </head>
 <body>
@@ -1353,7 +1358,7 @@ function vAccueil(){
   const side=adm?`<h3>À traiter</h3><div class="big num">${pending}</div><p class="mute">commande${pending>1?"s":""} en attente · ${db.refunds.filter(r=>r.statut==="pending").length} remboursement(s) à traiter</p>`:budgetBlock(cur);
   const act=adm?`<a class="btn red" href="#admin-commandes">Gérer les commandes</a><a class="btn ghost-w" href="#admin-prestataires">Ajouter un prestataire</a>`
     :`<a class="btn red" href="#boutique">Commander</a><a class="btn ghost-w" href="#partenaires">Voir les partenaires</a>`;
-  return bannerDroits()+`<section class="hero"><div><h1>Bonjour <em>${esc(first)}</em></h1>
+  return bannerRupture()+bannerDroits()+`<section class="hero"><div><h1>Bonjour <em>${esc(first)}</em></h1>
     <p>${adm?"Pilotez les partenaires, les articles et les commandes du CSE depuis un seul endroit.":"Commandez chez nos partenaires : les tarifs CSE sont déjà préférentiels, sans plafond d’achat."}</p>
     <div class="hero-actions">${act}</div></div><div class="hero-card">${side}</div></section>
   <div class="tiles">
@@ -1436,14 +1441,14 @@ function vPanier(){
 }
 function vMesCommandes(){
   const mine=db.orders.filter(o=>o.userId===cur.id).sort((a,b)=>b.ref.localeCompare(a.ref));
-  return `<div class="page-head"><div><h2>Mes <span>commandes</span></h2><p>Suivez l’état de chaque commande.</p></div></div>
+  return `${bannerRupture()}<div class="page-head"><div><h2>Mes <span>commandes</span></h2><p>Suivez l’état de chaque commande.</p></div></div>
   <div class="hero-card" style="border:1.5px solid var(--ink);margin-bottom:22px">${budgetBlock(cur)}</div>
   ${mine.length?mine.map(o=>{const t=totals(o.lines);return `<section class="order"><div class="order-head"><span class="ref">${esc(o.ref)}</span><span class="mute grow">${o.date?esc(fmtStamp(o.date)):"Importée du tableur"}</span>${pill(o.statut)}</div>
     <table><thead><tr><th>Article</th><th class="r">Qté</th><th class="r">Total CSE</th><th class="r">Économie</th></tr></thead><tbody>
-    ${o.lines.map(l=>`<tr><td>${esc(l.nom)}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
+    ${o.lines.map(l=>`<tr><td>${esc(l.nom)}${orderOut(o).includes(l)?' <span class="pill bad">Indisponible</span>':""}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
     </tbody></table><div class="order-foot"><span><b class="num">${money(t.cse)}</b> à payer · prix public ${money(t.pub)}</span>
     ${o.statut==="pending"?`<button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button>`:""}</div>
-    <div class="order-docs">${docBtns(o)}</div></section>`;}).join("")
+    ${rupBlock(o)}<div class="order-docs">${docBtns(o)}</div></section>`;}).join("")
   :'<div class="empty">Vous n’avez pas encore passé de commande.<br><br><a class="btn red" href="#boutique">Aller à la boutique</a></div>'}`;
 }
 function vActus(){
@@ -1495,7 +1500,7 @@ function vAdminCommandes(){
   <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Économie</th><th>Statut</th><th>Paiement</th></tr></thead><tbody>
   ${list.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span><br><span class="mute">${o.date?esc(fmtStamp(o.date)):"Import tableur"}</span></td>
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
-    <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span></div>`).join("")}</td>
+    <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span>${orderOut(o).includes(l)?' <span class="pill bad">indisponible</span>':""}</div>`).join("")}</td>
     <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">${money(t.sub)}</td>
     <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td>
     <td class="actions">${payCell(o)}</td></tr>`;}).join("")||`<tr><td colspan="7" class="empty">Aucune commande.</td></tr>`}
@@ -2278,6 +2283,25 @@ function printOrderDoc(){
 const docBtns=o=>!DOC_OK(o)?(o.statut==="pending"?'<span class="mute" style="font-size:13px">Bon de commande disponible après validation</span>':""):
   `<button class="btn small" data-act="doc-view" data-id="${o.id}" data-k="bon">Bon de commande (PDF)</button>`+(o.paid?` <button class="btn red small" data-act="doc-view" data-id="${o.id}" data-k="facture">Facture · PAYÉE</button>`:` <span class="pill">Paiement en attente</span>`);
 
+/* ================= Article en rupture dans une commande ================= */
+const lineOut=l=>{const i=byId(db.items,l.itemId);return !!i&&(i.actif===false||stockOf(i)!=="ok");};
+const orderOut=o=>(o.statut==="pending"||o.statut==="validated")?o.lines.filter(lineOut):[];
+const outWhy=l=>{const i=byId(db.items,l.itemId);return i.actif===false?"retiré de la boutique":STOCK[stockOf(i)].toLowerCase();};
+function bannerRupture(){
+  if(isAdmin())return "";
+  const os=db.orders.filter(o=>o.userId===cur.id&&orderOut(o).length);
+  if(!os.length)return "";
+  const names=[...new Set(os.flatMap(o=>orderOut(o).map(l=>l.nom)))];
+  return `<div class="alert-rup" role="alert"><b>Attention : ${names.length>1?"des articles de vos commandes ne sont plus disponibles":"un article de votre commande n’est plus disponible"}.</b> ${esc(names.join(", "))}. <a href="#commandes">Modifier ou annuler ma commande</a></div>`;
+}
+function rupBlock(o){
+  const u=orderOut(o);
+  if(!u.length)return "";
+  return `<div class="alert-rup" role="alert"><b>${u.length>1?"Articles indisponibles":"Article indisponible"} :</b> ${u.map(l=>esc(l.nom)+" ("+outWhy(l)+")").join(", ")}.<br>
+  ${o.paid?"Cette commande est déjà payée : contactez le CSE pour la modifier ou obtenir un remboursement.":"Retirez-le de votre commande ou annulez-la."}
+  ${o.paid?"":`<div class="rup-act"><button class="btn red small" data-act="drop-un" data-id="${o.id}">Retirer ${u.length>1?"ces articles":"cet article"} de la commande</button><button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button></div>`}</div>`;
+}
+
 /* ================= Actions ================= */
 function addToCart(id,n){const c=cart.find(x=>x.itemId===id);if(c)c.qte+=n;else cart.push({itemId:id,qte:n});saveCart();}
 const SIT={seul:"Seul(e)",marie:"Marié(e)",pacse:"Pacsé(e)",concubin:"Concubin(e) / union libre"};
@@ -2544,10 +2568,11 @@ const A={
     const o={id:uid(),ref:nextRef(),userId:cur.id,statut:"pending",date:new Date().toISOString(),lines};
     db.orders.push(o);saveDb();cart=[];saveCart();toast("Commande "+o.ref+" envoyée au CSE");go("commandes");
   },
-  cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{const o=byId(db.orders,d.id);if(o&&o.statut==="pending"){o.statut="cancelled";saveDb();render();toast("Commande annulée");}});},
+  cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{const o=byId(db.orders,d.id);if(o&&(o.statut==="pending"||(orderOut(o).length&&!o.paid))){o.statut="cancelled";o.paid=null;saveDb();render();toast("Commande annulée");}});},
   "doc-view"(d){showOrderDoc(d.id,d.k);},"doc-print"(){printOrderDoc();},"doc-dl"(){if(docCur)saveFile(docCur.blob,docCur.name);},
   pay(d){const o=byId(db.orders,d.id);if(o&&DOC_OK(o)){o.paid=new Date().toISOString();saveDb();render();toast("Commande "+o.ref+" : paiement enregistré");}},
   unpay(d){const o=byId(db.orders,d.id);if(o){o.paid=null;saveDb();render();toast("Commande "+o.ref+" : paiement retiré");}},
+  "drop-un"(d){const o=byId(db.orders,d.id);if(!o)return;openConfirm("Retirer l’article indisponible ?","Retirer de la commande",()=>{o.lines=o.lines.filter(l=>!lineOut(l));if(!o.lines.length){o.statut="cancelled";o.paid=null;}saveDb();render();toast("Commande "+o.ref+(o.statut==="cancelled"?" annulée (plus aucun article)":" mise à jour"));});},
   quick(d){const o=byId(db.orders,d.id);if(o){o.statut=d.s;if(d.s==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());}},
   "p-add"(){partnerForm();},
   "p-edit"(d){partnerForm(byId(db.partners,d.id));},
@@ -2582,7 +2607,7 @@ const A={
   "site-edit"(){siteForm();},
   "reset-db"(){openConfirm(remote?"Recréer la base de test pour tous les utilisateurs ? Toutes les données actuelles seront remplacées.":"Recréer la base de test ? Les modifications faites ici seront perdues.","Réinitialiser",async()=>{const email=cur.email;await seedDb();cur=db.users.find(u=>u.email===email)||db.users[0];store.set("cse_session",cur.id,true);loadCart();renderChrome();render();toast("Base de test réinitialisée");});}
 };
-const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i){i.stock=el.value;saveDb();render();toast(i.nom+" : "+STOCK[i.stock].toLowerCase());}},setstatus(d,el){const o=byId(db.orders,d.id);if(o){o.statut=el.value;if(el.value==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[o.statut].toLowerCase());}}};
+const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i){i.stock=el.value;saveDb();render();const n=i.stock==="ok"?0:db.orders.filter(o=>(o.statut==="pending"||o.statut==="validated")&&o.lines.some(l=>l.itemId===i.id)).length;toast(i.nom+" : "+STOCK[i.stock].toLowerCase()+(n?" · "+n+" commande"+(n>1?"s":"")+" concernée"+(n>1?"s":"")+", salariés prévenus":""));}},setstatus(d,el){const o=byId(db.orders,d.id);if(o){o.statut=el.value;if(el.value==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[o.statut].toLowerCase());}}};
 
 /* ================= Événements ================= */
 const view=$("view");

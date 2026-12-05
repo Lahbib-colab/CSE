@@ -208,6 +208,34 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"paid": False})[0], 200)
         self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {})[0], 400)
 
+    def test_order_unavailable_item(self):
+        a = self.admin()
+        c = self.sal()
+        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}, {"itemId": "i_ugc5", "qte": 1}]})
+        self.assertEqual(st, 200, r)
+        oid = r["id"]
+        # rien à retirer tant que tout est disponible
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})[0], 409)
+        a.call("PATCH", "/api/orders/" + oid, {"statut": "validated"})
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 403)
+        self.assertEqual(a.call("PUT", "/api/items/i_ugc1", {"stock": "rupture"})[0], 200)
+        # le salarié peut retirer l'article en rupture d'une commande validée
+        st, r = c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})
+        self.assertEqual((st, r.get("cancelled")), (200, False), r)
+        mine = [o for o in c.call("GET", "/api/bootstrap")[1]["db"]["orders"] if o["id"] == oid][0]
+        self.assertEqual(len(mine["lines"]), 1)
+        # commande payée : modification refusée
+        a.call("PATCH", "/api/orders/" + oid, {"paid": True})
+        a.call("PUT", "/api/items/i_ugc5", {"stock": "indispo"})
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})[0], 409)
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"statut": "cancelled"})[0], 403)
+        a.call("PATCH", "/api/orders/" + oid, {"paid": False})
+        # plus aucun article : la commande est annulée
+        st, r = c.call("PATCH", "/api/orders/" + oid, {"dropUnavailable": True})
+        self.assertEqual((st, r.get("cancelled")), (200, True), r)
+        a.call("PUT", "/api/items/i_ugc1", {"stock": "ok"})
+        a.call("PUT", "/api/items/i_ugc5", {"stock": "ok"})
+
     def test_admin_cannot_order(self):
         a = self.admin()
         self.assertEqual(a.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})[0], 403)

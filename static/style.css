@@ -770,3 +770,9 @@ th.ac{width:310px}
 
 .order-docs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 18px 16px}
 .order-docs .pill{white-space:nowrap}
+
+.alert-rup{background:var(--soft,#FDF6F8);border:1.5px solid #C60D3F;border-left-width:5px;border-radius:10px;padding:12px 16px;margin:0 0 14px;font-size:14px;line-height:1.5}
+.alert-rup b{color:#C60D3F}
+.alert-rup a{font-weight:600}
+.rup-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.order .alert-rup{margin:0 16px 14px}
