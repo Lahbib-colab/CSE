@@ -172,4 +172,4 @@ Tous les comptes, commandes, remboursements et justificatifs sont dans **un seul
 2. Décompressez le zip **par-dessus** le dossier existant (fusionner / remplacer les fichiers) : ne supprimez pas l’ancien dossier et ne remplacez pas `data/`.
 3. Relancez : les nouvelles colonnes sont ajoutées automatiquement à la base, sans perte de données.
 
-Pour être à l’abri de toute erreur de manipulation, placez la base **hors du dossier du site** : définissez `CSE_DB=/chemin/stable/cse.sqlite3` (ou, avec Docker, montez un volume `-v cse-data:/app/data`). Les identifiants administrateur initiaux (`CSE_ADMIN_EMAIL` / `CSE_ADMIN_PASSWORD`) ne servent qu’à la première création.
+Pour être à l’abri de toute erreur de manipulation, placez la base **hors du dossier du site** : définissez `CSE_DB=/chemin/stable/cse.sqlite3` (ou, avec Docker, montez un volume `-v cse-data:/data`). Les identifiants administrateur initiaux (`CSE_ADMIN_EMAIL` / `CSE_ADMIN_PASSWORD`) ne servent qu’à la première création.
