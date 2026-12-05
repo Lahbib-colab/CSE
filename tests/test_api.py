@@ -304,23 +304,36 @@ class ApiTests(unittest.TestCase):
         a = self.admin()
         a.call("POST", "/api/users", {"email": "rmb@cse.test", "nom": "Rmb Test", "mat": "EMP903", "role": "salarie", "plafond": 300, "mustChange": False, "pw": "Rmb1234567"})
         c = self.sal("rmb@cse.test", "Rmb1234567")
-        st, r = c.call("POST", "/api/refunds", {"type": "sport", "titre": "Natation", "date": "2026-01-10", "montant": 400, "justif": "F-1"})
+        base = {"type": "sport", "date": "2026-01-10", "justif": "F-1"}
+        # ASC : 50 % par personne du foyer (4 au plus), plafond 200 € par personne et par an
+        for bad in (0, 5, "2", True):
+            self.assertEqual(c.call("POST", "/api/refunds", {**base, "titre": "X", "montant": 100, "personnes": bad})[0], 400, bad)
+        st, r = c.call("POST", "/api/refunds", {**base, "titre": "Natation", "montant": 500, "personnes": 1})
         self.assertEqual(st, 200, r)
-        self.assertEqual(r["estimation"], 100.0)  # 50 % de 400 = 200, plafonné à 100
+        self.assertEqual(r["estimation"], 200.0)  # 50 % de 500 = 250, plafonné à 200 pour 1 personne
         rid = r["id"]
-        st, r = a.call("PUT", "/api/refunds/" + rid, {"statut": "approved", "accorde": 150})
-        self.assertEqual(st, 409)
-        self.assertEqual(a.call("PUT", "/api/refunds/" + rid, {"statut": "approved", "accorde": 100})[0], 200)
-        # annuel 200 : 100 déjà accordés, une deuxième demande ne peut dépasser 100
-        st, r = c.call("POST", "/api/refunds", {"type": "sport", "titre": "Tennis", "date": "2026-02-10", "montant": 300, "justif": "F-2"})
-        rid2 = r["id"]
-        self.assertEqual(a.call("PUT", "/api/refunds/" + rid2, {"statut": "approved", "accorde": 100.01})[0], 409)
-        self.assertEqual(a.call("PUT", "/api/refunds/" + rid2, {"statut": "paid", "accorde": 100})[0], 200)
-        # plafond annuel atteint
-        st, r = c.call("POST", "/api/refunds", {"type": "sport", "titre": "Judo", "date": "2026-03-10", "montant": 100, "justif": "F-3"})
+        self.assertEqual(a.call("PUT", "/api/refunds/" + rid, {"statut": "approved", "accorde": 200.01})[0], 409)
+        self.assertEqual(a.call("PUT", "/api/refunds/" + rid, {"statut": "approved", "accorde": 200})[0], 200)
+        # 2 personnes : 50 % de 1000 = 500, plafonné à 2 x 200 = 400
+        st, r = c.call("POST", "/api/refunds", {**base, "titre": "Tennis", "montant": 1000, "personnes": 2})
+        self.assertEqual(r["estimation"], 400.0)
+        self.assertEqual(a.call("PUT", "/api/refunds/" + r["id"], {"statut": "approved", "accorde": 400.01})[0], 409)
+        self.assertEqual(a.call("PUT", "/api/refunds/" + r["id"], {"statut": "paid", "accorde": 400})[0], 200)
+        # foyer de 4 : plafond annuel 800 €, 600 déjà accordés -> reste 200
+        st, r = c.call("POST", "/api/refunds", {**base, "titre": "Judo", "montant": 1000, "personnes": 4})
+        self.assertEqual(r["estimation"], 200.0)
+        self.assertEqual(a.call("PUT", "/api/refunds/" + r["id"], {"statut": "approved", "accorde": 200})[0], 200)
+        # plafond annuel du foyer atteint
+        st, r = c.call("POST", "/api/refunds", {**base, "titre": "Danse", "montant": 100, "personnes": 4})
         self.assertEqual(r["estimation"], 0)
         self.assertEqual(a.call("PUT", "/api/refunds/" + r["id"], {"statut": "approved", "accorde": 1})[0], 409)
         self.assertEqual(a.call("PUT", "/api/refunds/" + r["id"], {"statut": "refused", "reponse": "Plafond atteint"})[0], 200)
+        # les sorties restent par demande (40 €) et par an (150 €), sans notion de personnes
+        st, r = c.call("POST", "/api/refunds", {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 400, "justif": "F-9", "personnes": 3})
+        self.assertEqual(r["estimation"], 40.0)
+        rules = a.call("GET", "/api/bootstrap")[1]["db"]["refundRules"]
+        self.assertEqual((rules["sport"]["parPersonne"], rules["sport"]["maxPers"], rules["sport"]["annuel"]), (True, 4, 200.0))
+        self.assertFalse(rules["sortie"]["parPersonne"])
 
     def test_refund_validation(self):
         c = self.sal()

@@ -155,3 +155,7 @@ Quand un article passe en rupture, indisponible ou est retiré de la boutique, l
 ## Justificatifs et recherche (administrateur)
 
 La boutique n’exige **aucun justificatif** : seuls les remboursements (sorties, ASC) et les chèques-vacances s’appuient sur le dossier de droits. Dans l’espace administrateur, des champs de recherche par **n° de commande/demande ou nom** sont disponibles sur Commandes, Remboursements, Droits, Salariés et Chèques-vacances.
+
+## Calcul des ASC (par personne du foyer)
+
+Les ASC (activités sportives et culturelles) se calculent **par personne du foyer** : **50 %** du montant payé, dans la limite de **200 € par personne et par an**, pour **4 personnes du même foyer au maximum** (soit 800 € par an pour le foyer). Le salarié indique le nombre de personnes concernées dans sa demande ; le montant payé est réparti à parts égales. L’administrateur règle le taux, le plafond par personne et le nombre de personnes maximum dans « Gestion des remboursements ». Les sorties gardent leur règle (par demande et par an). Les bases existantes sont migrées une seule fois (`asc_foyer_v1`), ensuite les réglages de l’administrateur sont conservés.

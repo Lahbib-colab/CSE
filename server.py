@@ -280,6 +280,13 @@ def init_db():
     ocols = [r["name"] for r in conn.execute("PRAGMA table_info(orders)")]
     if "paid_at" not in ocols:
         conn.execute("ALTER TABLE orders ADD COLUMN paid_at TEXT")
+    rcols = [r["name"] for r in conn.execute("PRAGMA table_info(refunds)")]
+    if "personnes" not in rcols:
+        conn.execute("ALTER TABLE refunds ADD COLUMN personnes INTEGER NOT NULL DEFAULT 1")
+    rrcols = [r["name"] for r in conn.execute("PRAGMA table_info(refund_rules)")]
+    if "par_personne" not in rrcols:
+        conn.execute("ALTER TABLE refund_rules ADD COLUMN par_personne INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE refund_rules ADD COLUMN max_pers INTEGER NOT NULL DEFAULT 1")
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
     if "must_change" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
@@ -288,8 +295,12 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
     with tx(conn):
         if conn.execute("SELECT COUNT(*) FROM refund_rules").fetchone()[0] == 0:
-            rules = [("sortie", "Sorties", 50, 4000, 15000, 1), ("sport", "Activités sportives et culturelles (ASC)", 50, 10000, 20000, 1)]
-            conn.executemany("INSERT INTO refund_rules VALUES (?,?,?,?,?,?)", rules)
+            rules = [("sortie", "Sorties", 50, 4000, 15000, 1, 0, 1), ("sport", "Activités sportives et culturelles (ASC)", 50, 0, 20000, 1, 1, 4)]
+            conn.executemany("INSERT INTO refund_rules VALUES (?,?,?,?,?,?,?,?)", rules)
+        if not conn.execute("SELECT 1 FROM meta WHERE key='asc_foyer_v1'").fetchone():
+            # ASC : 50 % par personne du foyer (4 maximum), plafonné à 200 € par personne et par an
+            conn.execute("UPDATE refund_rules SET taux=50, plafond_c=0, annuel_c=20000, par_personne=1, max_pers=4 WHERE type='sport'")
+            conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('asc_foyer_v1','1')")
         conn.execute("UPDATE refund_rules SET label='Sorties' WHERE type='sortie' AND label='Sortie'")
         conn.execute("UPDATE refund_rules SET label=? WHERE type='sport' AND label='Activité sportive'", ("Activités sportives et culturelles (ASC)",))
         if conn.execute("SELECT COUNT(*) FROM bareme_tiers").fetchone()[0] == 0 and not conn.execute("SELECT 1 FROM meta WHERE key='b_couple_c'").fetchone():
@@ -754,7 +765,8 @@ def item_out(r):
 def refund_out(r, files=None):
     return {"files": files or [], "id": r["id"], "ref": r["ref"], "userId": r["user_id"], "type": r["type"], "titre": r["titre"],
             "date": r["date"], "montant": euros(r["montant_c"]), "justif": r["justif"], "note": r["note"],
-            "statut": r["statut"], "accorde": euros(r["accorde_c"]), "reponse": r["reponse"], "created": r["created"]}
+            "statut": r["statut"], "accorde": euros(r["accorde_c"]), "reponse": r["reponse"], "created": r["created"],
+            "personnes": r["personnes"]}
 
 
 def files_map(conn, refund_ids):
@@ -795,7 +807,8 @@ def site_out(conn):
 
 def rules_out(conn):
     return {r["type"]: {"label": r["label"], "taux": r["taux"], "plafond": euros(r["plafond_c"]),
-                        "annuel": euros(r["annuel_c"]), "actif": bool(r["actif"])}
+                        "annuel": euros(r["annuel_c"]), "actif": bool(r["actif"]),
+                        "parPersonne": bool(r["par_personne"]), "maxPers": r["max_pers"]}
             for r in conn.execute("SELECT * FROM refund_rules")}
 
 
@@ -1371,16 +1384,21 @@ def update_site(ctx):
 # ----------------------------------------------------------------------------
 # Remboursements
 # ----------------------------------------------------------------------------
-def refund_cap_c(conn, user_id, rtype, montant_c, year, except_id=""):
+def refund_cap_c(conn, user_id, rtype, montant_c, year, except_id="", personnes=1):
+    """Plafond applicable à une demande. Règle « par personne » (ASC) : le plafond s'applique à chacune
+    des personnes du foyer concernées (4 au plus) ; le plafond annuel est celui du foyer."""
     rule = conn.execute("SELECT * FROM refund_rules WHERE type=?", (rtype,)).fetchone()
+    pp = bool(rule["par_personne"])
+    n = max(1, min(personnes, rule["max_pers"])) if pp else 1
+    foyer = rule["max_pers"] if pp else 1
     cap = montant_c
     if rule["plafond_c"] > 0:
-        cap = min(cap, rule["plafond_c"])
+        cap = min(cap, rule["plafond_c"] * n)
     if rule["annuel_c"] > 0:
         used = conn.execute(
             "SELECT COALESCE(SUM(accorde_c),0) FROM refunds WHERE user_id=? AND type=? AND statut IN ('approved','paid') "
             "AND substr(created,1,4)=? AND id!=?", (user_id, rtype, str(year), except_id)).fetchone()[0]
-        cap = min(cap, max(0, rule["annuel_c"] - used))
+        cap = min(cap, rule["annuel_c"] * n, max(0, rule["annuel_c"] * foyer - used))
     return cap
 
 
@@ -1394,6 +1412,9 @@ def create_refund(ctx):
     montant = cents(v_num(b, "montant", "Montant payé", 0.01, 100000))
     justif = v_str(b, "justif", "Référence du justificatif", 80)
     note = v_str(b, "note", "Précisions", 500)
+    pers = b.get("personnes", 1)
+    if isinstance(pers, bool) or not isinstance(pers, int):
+        raise ApiError(400, "Le nombre de personnes doit être un entier.")
     if d > date.today().isoformat():
         raise ApiError(400, "La date de l’activité ne peut pas être dans le futur.")
     with tx(ctx.conn) as conn:
@@ -1403,10 +1424,15 @@ def create_refund(ctx):
             raise ApiError(400, "Type de dépense inconnu.")
         if not rule["actif"]:
             raise ApiError(409, "Les demandes sont fermées pour ce type de dépense.")
+        if rule["par_personne"]:
+            if pers < 1 or pers > rule["max_pers"]:
+                raise ApiError(400, "Le nombre de personnes du foyer doit être compris entre 1 et %d." % rule["max_pers"])
+        else:
+            pers = 1
         rid, ref = new_id(), next_ref(conn, "refunds", "RMB")
-        conn.execute("INSERT INTO refunds(id,ref,user_id,type,titre,date,montant_c,justif,note,statut,accorde_c,reponse,created,processed) "
-                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (rid, ref, u["id"], rtype, titre, d, montant, justif, note, "pending", 0, "", now_iso(), None))
-        cap = refund_cap_c(conn, u["id"], rtype, montant, date.today().year, rid)
+        conn.execute("INSERT INTO refunds(id,ref,user_id,type,titre,date,montant_c,justif,note,statut,accorde_c,reponse,created,processed,personnes) "
+                     "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (rid, ref, u["id"], rtype, titre, d, montant, justif, note, "pending", 0, "", now_iso(), None, pers))
+        cap = refund_cap_c(conn, u["id"], rtype, montant, date.today().year, rid, pers)
         est = min(int(montant * rule["taux"] / 100), cap)
     return {"id": rid, "ref": ref, "estimation": euros(est)}
 
@@ -1561,7 +1587,7 @@ def process_refund(ctx, rid):
         r = conn.execute("SELECT * FROM refunds WHERE id=?", (rid,)).fetchone()
         if not r:
             raise ApiError(404, "Demande introuvable.")
-        cap = refund_cap_c(conn, r["user_id"], r["type"], r["montant_c"], r["created"][:4], rid)
+        cap = refund_cap_c(conn, r["user_id"], r["type"], r["montant_c"], r["created"][:4], rid, r["personnes"])
         if ok and accorde > cap:
             raise ApiError(409, "Le montant accordé dépasse le plafond applicable (%.2f €)." % (cap / 100))
         conn.execute("UPDATE refunds SET statut=?, accorde_c=?, reponse=?, processed=? WHERE id=?", (st, accorde, reponse, now_iso(), rid))
@@ -1577,6 +1603,11 @@ def update_rule(ctx, rtype):
     with tx(ctx.conn) as conn:
         if conn.execute("UPDATE refund_rules SET taux=?, plafond_c=?, annuel_c=?, actif=? WHERE type=?", (taux, plafond, annuel, actif, rtype)).rowcount == 0:
             raise ApiError(404, "Règle introuvable.")
+        if "maxPers" in b:
+            mp = b["maxPers"]
+            if isinstance(mp, bool) or not isinstance(mp, int) or mp < 1 or mp > 10:
+                raise ApiError(400, "Le nombre de personnes maximum doit être compris entre 1 et 10.")
+            conn.execute("UPDATE refund_rules SET max_pers=? WHERE type=? AND par_personne=1", (mp, rtype))
     return {"ok": True}
 
 

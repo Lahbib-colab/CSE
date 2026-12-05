@@ -7,7 +7,7 @@ const RTYPES=["sortie","sport"];
 const RSTATUS={pending:"En attente",approved:"Acceptée",paid:"Remboursée",refused:"Refusée",cancelled:"Annulée"};
 const RPILL={pending:"pending",approved:"validated",paid:"ready",refused:"cancelled",cancelled:"cancelled"};
 const defSite=()=>({nom:"CSE · Espace salariés",email:"cse@entreprise.test",tel:"01 00 00 00 00",adresse:"Local du CSE, bâtiment A, rez-de-chaussée",permanence:"Mardi et jeudi, de 12h à 14h"});
-const defRules=()=>({sortie:{label:"Sorties",taux:50,plafond:40,annuel:150,actif:true},sport:{label:"Activités sportives et culturelles (ASC)",taux:50,plafond:100,annuel:200,actif:true}});
+const defRules=()=>({sortie:{label:"Sorties",taux:50,plafond:40,annuel:150,actif:true},sport:{label:"Activités sportives et culturelles (ASC)",taux:50,plafond:0,annuel:200,actif:true,parPersonne:true,maxPers:4,pp1:1}});
 let CONFIG={setup:false};
 const eur=new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"});
 const money=n=>eur.format(Math.round(n*100)/100);
@@ -244,7 +244,7 @@ function pCard(p,admin){
 
 /* ================= Vues salarié ================= */
 function donut(ru,used,yr){
-  const cap=ru.annuel,R=46,C=2*Math.PI*R,pct=cap>0?Math.min(1,used/cap):0,left=Math.max(0,cap-used);
+  const cap=rCapAn(ru),R=46,C=2*Math.PI*R,pct=cap>0?Math.min(1,used/cap):0,left=Math.max(0,cap-used);
   const arc=cap>0?`<circle class="dn-v" cx="60" cy="60" r="${R}" stroke-dasharray="${(C*pct).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 60 60)"/>`:"";
   const mid=cap>0?`<text x="60" y="58" class="dn-n">${money(left)}</text><text x="60" y="75" class="dn-s">restant</text>`:`<text x="60" y="65" class="dn-n" style="font-size:11px">Sans plafond</text>`;
   return `<div class="donut${ru.actif?"":" off"}"><svg viewBox="0 0 120 120" role="img" aria-label="${esc(ru.label)} : ${cap>0?money(used)+" utilisés sur "+money(cap):"sans plafond annuel"}"><circle class="dn-bg" cx="60" cy="60" r="${R}"/>${arc}${mid}</svg>
@@ -560,15 +560,16 @@ function siteForm(){
 /* ================= Remboursements (sorties et activités sportives) ================= */
 const rulesOf=t=>db.refundRules[t];
 const yearOf=iso=>String(iso||"").slice(0,4);
-const capTxt=ru=>[ru.plafond>0?"plafonné à "+money(ru.plafond)+" par demande":"sans plafond par demande",ru.annuel>0?money(ru.annuel)+" maximum par an et par salarié":"sans plafond annuel"].join(", ");
+const rCapAn=ru=>ru.annuel*(ru.parPersonne?ru.maxPers:1);
+const capTxt=ru=>ru.parPersonne?["par personne du foyer ("+ru.maxPers+" personnes au maximum)",ru.plafond>0?"plafonné à "+money(ru.plafond)+" par personne et par demande":"",ru.annuel>0?money(ru.annuel)+" maximum par personne et par an ("+money(rCapAn(ru))+" pour "+ru.maxPers+" personnes)":"sans plafond annuel"].filter(Boolean).join(", "):[ru.plafond>0?"plafonné à "+money(ru.plafond)+" par demande":"sans plafond par demande",ru.annuel>0?money(ru.annuel)+" maximum par an et par salarié":"sans plafond annuel"].join(", ");
 const rpill=st=>`<span class="pill ${RPILL[st]}">${esc(RSTATUS[st]||st)}</span>`;
 function rUsed(userId,type,year,exceptId){
   return db.refunds.filter(r=>r.userId===userId&&r.type===type&&r.id!==exceptId&&(r.statut==="approved"||r.statut==="paid")&&yearOf(r.created)===year).reduce((t,r)=>t+(r.accorde||0),0);
 }
 function rCap(r){
-  const ru=rulesOf(r.type);let max=r.montant;
-  if(ru.plafond>0)max=Math.min(max,ru.plafond);
-  if(ru.annuel>0)max=Math.min(max,Math.max(0,ru.annuel-rUsed(r.userId,r.type,yearOf(r.created),r.id)));
+  const ru=rulesOf(r.type),n=ru.parPersonne?Math.max(1,Math.min(r.personnes||1,ru.maxPers)):1;let max=r.montant;
+  if(ru.plafond>0)max=Math.min(max,ru.plafond*n);
+  if(ru.annuel>0)max=Math.min(max,ru.annuel*n,Math.max(0,rCapAn(ru)-rUsed(r.userId,r.type,yearOf(r.created),r.id)));
   return Math.round(max*100)/100;
 }
 function rEstimate(r){const ru=rulesOf(r.type);return Math.round(Math.min(r.montant*ru.taux/100,rCap(r))*100)/100;}
@@ -579,15 +580,15 @@ function vRemboursements(){
   const yr=String(new Date().getFullYear());
   const mine=db.refunds.filter(r=>r.userId===cur.id).sort((a,b)=>b.created.localeCompare(a.created));
   const cards=RTYPES.map(t=>{
-    const ru=rulesOf(t),used=rUsed(cur.id,t,yr,""),pct=ru.annuel>0?Math.min(100,Math.round(used/ru.annuel*100)):0;
+    const ru=rulesOf(t),used=rUsed(cur.id,t,yr,""),pct=ru.annuel>0?Math.min(100,Math.round(used/rCapAn(ru)*100)):0;
     return `<article class="card${ru.actif?"":" off"}"><h4>${esc(ru.label)}</h4>
       <p class="desc">${ru.actif?`Remboursement de <b>${ru.taux} %</b> du montant payé, ${esc(capTxt(ru))}.`:"Les demandes sont fermées pour ce type de dépense."}</p>
-      ${ru.annuel>0?`<div class="gauge" role="img" aria-label="${pct} % du plafond annuel utilisé"><i style="width:${pct}%"></i></div><div class="gauge-note"><span>${money(used)} accordés en ${yr}</span><span>reste ${money(Math.max(0,ru.annuel-used))}</span></div>`:""}</article>`;}).join("");
+      ${ru.annuel>0?`<div class="gauge" role="img" aria-label="${pct} % du plafond annuel utilisé"><i style="width:${pct}%"></i></div><div class="gauge-note"><span>${money(used)} accordés en ${yr}</span><span>reste ${money(Math.max(0,rCapAn(ru)-used))}</span></div>`:""}</article>`;}).join("");
   return `<div class="page-head"><div><h2>Mes <span>remboursements</span></h2><p>Sorties et ASC (activités sportives et culturelles) : demandez le remboursement d’une partie de la dépense.</p></div><button class="btn red" data-act="r-new">Nouvelle demande</button></div>
-  <div class="contact-box" style="margin-bottom:20px;gap:4px"><b>Des plafonds propres aux remboursements</b><span class="mute">Chaque type de dépense a son plafond annuel : les sorties d’un côté, les ASC (activités sportives et culturelles) de l’autre. Ils n’ont aucun lien avec les achats de la boutique, dont les tarifs sont déjà préférentiels.</span></div>
+  <div class="contact-box" style="margin-bottom:20px;gap:4px"><b>Des plafonds propres aux remboursements</b><span class="mute">Chaque type de dépense a son plafond annuel : les sorties d’un côté, les ASC (activités sportives et culturelles) de l’autre. Les ASC se calculent par personne du foyer : 50 % du montant, dans la limite de 200 € par personne et par an, pour 4 personnes du même foyer au maximum. Ils n’ont aucun lien avec les achats de la boutique, dont les tarifs sont déjà préférentiels.</span></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr));margin-bottom:26px">${cards}</div>
   <div class="table-wrap"><table style="min-width:760px"><thead><tr><th>Référence</th><th>Dépense</th><th class="r">Montant payé</th><th class="r">Remboursement</th><th>Statut</th><th></th></tr></thead><tbody>
-  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.justif||(r.files||[]).length?`<div style="margin-top:4px;font-size:13px">${r.justif?`<span class="mute">Justificatif : ${esc(r.justif)}</span><br>`:""}${fileLinks(r,true)}</div>`:""}</td>
+  ${mine.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span></td><td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)}${rulesOf(r.type).parPersonne?" · "+(r.personnes||1)+" pers.":""} · ${esc(fmtDay(r.date))}</span>${r.justif||(r.files||[]).length?`<div style="margin-top:4px;font-size:13px">${r.justif?`<span class="mute">Justificatif : ${esc(r.justif)}</span><br>`:""}${fileLinks(r,true)}</div>`:""}</td>
     <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td>
     <td>${rpill(r.statut)}${r.reponse?`<br><span class="mute" style="font-size:12px">${esc(r.reponse)}</span>`:""}</td>
     <td class="actions">${r.statut==="pending"?`${(r.files||[]).length<5?`<button class="link-btn" data-act="r-attach" data-id="${r.id}">Ajouter une pièce</button>`:""}<button class="link-btn danger" data-act="r-cancel" data-id="${r.id}">Annuler</button>`:""}</td></tr>`).join("")||'<tr><td colspan="6" class="empty">Vous n’avez pas encore fait de demande.</td></tr>'}
@@ -601,13 +602,13 @@ function vAdminRemboursements(){
   return `<div class="page-head"><div><h2>Gestion des <span>remboursements</span></h2><p>Fixez le taux et les plafonds, puis traitez les demandes. Le montant accordé ne peut jamais dépasser le plafond.</p></div></div>
   <div class="kpis">${kpi("À traiter",pend.length,"demande"+(pend.length>1?"s":"")+" en attente",true)}${kpi("Accordé en "+yr,money(granted),"demandes acceptées ou remboursées")}${kpi("Demandes",db.refunds.length,"depuis l’ouverture")}${kpi("Types ouverts",RTYPES.filter(t=>rulesOf(t).actif).length,"sur "+RTYPES.length)}</div>
   <div class="panel"><h3>Règles de remboursement</h3><p class="hint">Un plafond à 0 signifie aucun plafond. Les règles s’appliquent aux demandes en attente ; les montants déjà accordés ne changent pas.</p>
-  <div class="table-wrap"><table style="min-width:640px"><thead><tr><th>Type</th><th class="r">Taux</th><th class="r">Plafond par demande</th><th class="r">Plafond annuel par salarié</th><th>Statut</th><th></th></tr></thead><tbody>
-  ${RTYPES.map(t=>{const ru=rulesOf(t);return `<tr><td><b>${esc(ru.label)}</b></td><td class="r num">${ru.taux} %</td><td class="r num">${ru.plafond>0?money(ru.plafond):"Aucun"}</td><td class="r num">${ru.annuel>0?money(ru.annuel):"Aucun"}</td><td><span class="pill ${ru.actif?"ok":""}">${ru.actif?"Ouvert":"Fermé"}</span></td><td class="actions"><button class="link-btn" data-act="rule-edit" data-t="${t}">Modifier</button></td></tr>`;}).join("")}
+  <div class="table-wrap"><table style="min-width:640px"><thead><tr><th>Type</th><th class="r">Taux</th><th class="r">Plafond par demande</th><th class="r">Plafond annuel</th><th>Statut</th><th></th></tr></thead><tbody>
+  ${RTYPES.map(t=>{const ru=rulesOf(t);return `<tr><td><b>${esc(ru.label)}</b></td><td class="r num">${ru.taux} %</td><td class="r num">${ru.plafond>0?money(ru.plafond)+(ru.parPersonne?" / pers.":""):"Aucun"}</td><td class="r num">${ru.annuel>0?money(ru.annuel)+(ru.parPersonne?" / pers.<br><span class=\"mute\" style=\"font-size:12px\">"+money(rCapAn(ru))+" max. par foyer ("+ru.maxPers+" pers.)</span>":""):"Aucun"}</td><td><span class="pill ${ru.actif?"ok":""}">${ru.actif?"Ouvert":"Fermé"}</span></td><td class="actions"><button class="link-btn" data-act="rule-edit" data-t="${t}">Modifier</button></td></tr>`;}).join("")}
   </tbody></table></div></div>
   <div class="panel"><h3>Demandes</h3><div class="toolbar"><input type="search" id="rq" data-bind="rq" value="${esc(ui.rq)}" placeholder="N° de demande ou nom du salarié" aria-label="Rechercher par numéro de demande ou nom"><select id="rst" data-bind="rst" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(RSTATUS).map(k=>`<option value="${k}"${ui.rst===k?" selected":""}>${RSTATUS[k]}</option>`).join("")}</select></div>
   <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Dépense</th><th class="r">Payé</th><th class="r">Remboursement</th><th>Justificatif</th><th>Statut</th><th></th></tr></thead><tbody>
   ${list.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="emp"><b>${esc(userName(r.userId))}</b><span>${esc((byId(db.users,r.userId)||{}).mat||"")}</span></td>
-    <td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.note?`<br><span class="mute" style="font-size:12px">${esc(r.note)}</span>`:""}</td>
+    <td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)}${rulesOf(r.type).parPersonne?" · "+(r.personnes||1)+" pers.":""} · ${esc(fmtDay(r.date))}</span>${r.note?`<br><span class="mute" style="font-size:12px">${esc(r.note)}</span>`:""}</td>
     <td class="r num">${money(r.montant)}</td><td class="r num">${rAmount(r)}</td><td>${r.justif?esc(r.justif)+"<br>":""}${fileLinks(r,false)||(r.justif?"":'<span class="mute">Aucun</span>')}</td><td>${rpill(r.statut)}</td>
     <td class="actions"><button class="btn small" data-act="r-process" data-id="${r.id}">Traiter</button></td></tr>`).join("")||'<tr><td colspan="8" class="empty">Aucune demande.</td></tr>'}
   </tbody></table></div></div>`;
@@ -615,11 +616,12 @@ function vAdminRemboursements(){
 function refundForm(){
   const types=RTYPES.filter(t=>rulesOf(t).actif);
   if(!types.length){toast("Les demandes de remboursement sont fermées");return;}
-  openForm({title:"Nouvelle demande de remboursement",values:{type:types[0],date:todayStr()},fields:[
+  openForm({title:"Nouvelle demande de remboursement",values:{type:types[0],date:todayStr(),personnes:"1"},fields:[
     {k:"type",label:"Type de dépense",type:"select",options:types.map(t=>({v:t,l:rulesOf(t).label}))},
     {k:"titre",label:"Intitulé",req:1,ph:"Ex. Séance de cinéma, cotisation club de natation"},
     {k:"date",label:"Date de l’activité",type:"date",req:1},
     {k:"montant",label:"Montant payé (€)",type:"number",req:1,ph:"60.00"},
+    {k:"personnes",label:"Personnes du foyer concernées (ASC)",type:"select",options:[1,2,3,4].map(n=>({v:String(n),l:n+(n>1?" personnes":" personne")})),hint:"ASC : 50 % par personne, dans la limite de 200 € par personne et par an (4 personnes du même foyer au maximum). Sans effet pour les sorties."},
     {k:"justif",label:"Référence du justificatif",ph:"N° de facture ou de reçu",hint:"Facultatif si vous joignez le justificatif ci-dessous."},
     {k:"files",label:"Pièces jointes (facture, reçu)",type:"file",hint:"PDF, JPEG ou PNG, 5 Mo maximum chacune, 5 fichiers au plus."},
     {k:"note",label:"Précisions",type:"textarea"}],
@@ -631,7 +633,7 @@ function refundForm(){
       const fe=checkFiles(files,0);if(fe)return fe;
       return (async()=>{
         let r;
-        try{r=await api("POST","/api/refunds",{type:v.type,titre:v.titre,date:v.date,montant:v.montant,justif:v.justif,note:v.note});}catch(e){return e.message;}
+        try{r=await api("POST","/api/refunds",{type:v.type,titre:v.titre,date:v.date,montant:v.montant,justif:v.justif,note:v.note,personnes:(rulesOf(v.type).parPersonne?Number(v.personnes)||1:1)});}catch(e){return e.message;}
         const failed=[];
         for(const f of files){try{await uploadFile(r.id,f);}catch(e){failed.push(f.name+" : "+e.message);}}
         try{await reload();}catch(e){}
@@ -643,13 +645,15 @@ function refundForm(){
 }
 function ruleForm(t){
   const ru=rulesOf(t);
-  openForm({title:"Règle : "+ru.label,values:{taux:ru.taux,plafond:ru.plafond,annuel:ru.annuel,actif:ru.actif},fields:[
+  openForm({title:"Règle : "+ru.label,values:{taux:ru.taux,plafond:ru.plafond,annuel:ru.annuel,maxPers:ru.maxPers,actif:ru.actif},fields:[
     {k:"taux",label:"Taux de remboursement (% du montant payé)",type:"number",req:1},
-    {k:"plafond",label:"Plafond par demande (€)",type:"number",req:1,hint:"0 pour ne fixer aucun plafond."},
-    {k:"annuel",label:"Plafond annuel par salarié (€)",type:"number",req:1,hint:"0 pour ne fixer aucun plafond."},
+    {k:"plafond",label:ru.parPersonne?"Plafond par personne et par demande (€)":"Plafond par demande (€)",type:"number",req:1,hint:"0 pour ne fixer aucun plafond."},
+    {k:"annuel",label:ru.parPersonne?"Plafond annuel par personne (€)":"Plafond annuel par salarié (€)",type:"number",req:1,hint:"0 pour ne fixer aucun plafond."},
+    ...(ru.parPersonne?[{k:"maxPers",label:"Personnes du foyer au maximum",type:"number",req:1,hint:"Le plafond annuel du foyer vaut ce nombre × le plafond annuel par personne."}]:[]),
     {k:"actif",label:"Demandes ouvertes aux salariés",type:"checkbox"}],
     onSave(v){
       if(v.taux>100)return "Le taux ne peut pas dépasser 100 %.";
+      if(ru.parPersonne&&!(Number.isInteger(v.maxPers)&&v.maxPers>=1&&v.maxPers<=10))return "Le nombre de personnes doit être un entier entre 1 et 10.";
       return save("PUT","/api/rules/"+t,v,"Règle enregistrée");
     }});
 }
@@ -657,7 +661,7 @@ function processForm(r){
   const cap=rCap(r),est=rEstimate(r);
   openForm({title:"Traiter "+r.ref,values:{statut:r.statut==="cancelled"?"pending":r.statut,accorde:r.accorde>0?r.accorde:est,reponse:r.reponse||""},fields:[
     {k:"statut",label:"Décision",type:"select",options:["pending","approved","paid","refused"].map(k=>({v:k,l:RSTATUS[k]}))},
-    {k:"accorde",label:"Montant accordé (€)",type:"number",hint:"Montant payé : "+money(r.montant)+". Estimation selon le taux : "+money(est)+". Plafond applicable : "+money(cap)+"."},
+    {k:"accorde",label:"Montant accordé (€)",type:"number",hint:"Montant payé : "+money(r.montant)+(rulesOf(r.type).parPersonne?" pour "+(r.personnes||1)+" personne(s) du foyer":"")+". Estimation selon le taux : "+money(est)+". Plafond applicable : "+money(cap)+"."},
     {k:"reponse",label:"Message au salarié",type:"textarea"}],
     onSave(v){
       const ok=v.statut==="approved"||v.statut==="paid";
@@ -1614,7 +1618,7 @@ function botEnf(){return `<p>Dans le calcul des chèques-vacances, <b>un enfant 
 function botRemb(){
   const y=String(new Date().getFullYear());
   const rows=RTYPES.map(t=>{const ru=rulesOf(t);if(!ru)return "";const used=rUsed(cur.id,t,y,"");
-    return `<li><b>${esc(ru.label)}</b> : ${ru.taux} % du montant payé, ${esc(capTxt(ru))}${ru.annuel>0?` — déjà accordé ${money(used)}, <b>reste ${money(Math.max(0,ru.annuel-used))}</b>`:""}${ru.actif?"":" (demandes fermées)"}</li>`;}).join("");
+    return `<li><b>${esc(ru.label)}</b> : ${ru.taux} % du montant payé, ${esc(capTxt(ru))}${ru.annuel>0?` — déjà accordé ${money(used)}, <b>reste ${money(Math.max(0,rCapAn(ru)-used))}</b>`:""}${ru.actif?"":" (demandes fermées)"}</li>`;}).join("");
   return `<p>Les remboursements concernent les <b>sorties</b> et les <b>activités sportives et culturelles (ASC)</b>. Chaque type a son plafond, sans lien avec la boutique.</p><ul>${rows}</ul><p>Joignez votre justificatif à la demande : ${botLink("remboursements","Faire une demande")}</p>`;
 }
 function botDr(){
