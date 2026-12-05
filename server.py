@@ -277,6 +277,9 @@ def init_db():
     conn = connect()
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    ocols = [r["name"] for r in conn.execute("PRAGMA table_info(orders)")]
+    if "paid_at" not in ocols:
+        conn.execute("ALTER TABLE orders ADD COLUMN paid_at TEXT")
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
     if "must_change" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
@@ -778,7 +781,7 @@ def orders_out(conn, rows):
                 "itemId": l["item_id"], "partnerId": l["partner_id"], "partner": l["partner"], "nom": l["nom"],
                 "qte": l["qte"], "pu": euros(l["pu_c"]), "pup": euros(l["pup_c"])})
     return [{"id": r["id"], "ref": r["ref"], "userId": r["user_id"], "statut": r["statut"], "date": r["created"],
-             "year": r["year"], "lines": lines.get(r["id"], [])} for r in rows]
+             "year": r["year"], "paid": r["paid_at"], "lines": lines.get(r["id"], [])} for r in rows]
 
 
 def site_out(conn):
@@ -980,7 +983,7 @@ def create_order(ctx):
         sub = sum((it["pup_c"] - it["pu_c"]) * q for it, q in rows)
         check_dossier(conn, u)
         oid, ref = new_id(), next_ref(conn, "orders", "CSE")
-        conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (oid, ref, u["id"], "pending", now_iso(), year))
+        conn.execute("INSERT INTO orders(id,ref,user_id,statut,created,year) VALUES (?,?,?,?,?,?)", (oid, ref, u["id"], "pending", now_iso(), year))
         for it, q in rows:
             conn.execute("INSERT INTO order_lines(order_id,item_id,partner_id,partner,nom,qte,pu_c,pup_c) VALUES (?,?,?,?,?,?,?,?)",
                          (oid, it["id"], it["partner_id"], it["pnom"], it["nom"], q, it["pu_c"], it["pup_c"]))
@@ -988,17 +991,30 @@ def create_order(ctx):
 
 
 def set_order_status(ctx, oid):
-    st = ctx.body.get("statut")
-    if st not in ORDER_STATUS:
+    b = ctx.body
+    st = b.get("statut")
+    if st is not None and st not in ORDER_STATUS:
+        raise ApiError(400, "Statut inconnu.")
+    if "paid" in b and not isinstance(b["paid"], bool):
+        raise ApiError(400, "Valeur de paiement invalide.")
+    if st is None and "paid" not in b:
         raise ApiError(400, "Statut inconnu.")
     with tx(ctx.conn) as conn:
         o = conn.execute("SELECT * FROM orders WHERE id=?", (oid,)).fetchone()
         if not o or (ctx.user["role"] != "admin" and o["user_id"] != ctx.user["id"]):
             raise ApiError(404, "Commande introuvable.")
         if ctx.user["role"] != "admin":
-            if not (o["statut"] == "pending" and st == "cancelled"):
+            if "paid" in b or not (o["statut"] == "pending" and st == "cancelled"):
                 raise ApiError(403, "Seule une commande en attente peut être annulée.")
-        conn.execute("UPDATE orders SET statut=? WHERE id=?", (st, oid))
+        new_st = st or o["statut"]
+        if "paid" in b and b["paid"] and new_st in ("pending", "cancelled"):
+            raise ApiError(409, "Validez la commande avant d’enregistrer son paiement.")
+        paid = o["paid_at"]
+        if "paid" in b:
+            paid = now_iso() if b["paid"] else None
+        if new_st == "cancelled":
+            paid = None
+        conn.execute("UPDATE orders SET statut=?, paid_at=? WHERE id=?", (new_st, paid, oid))
     return {"ok": True}
 
 

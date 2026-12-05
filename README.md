@@ -142,3 +142,8 @@ Les tarifs de la boutique sont déjà préférentiels : **aucun budget ni plafon
 Une bulle « Assistant » est disponible pour les salariés sur toutes les pages. Elle répond **immédiatement**, avec les données réelles du site, aux questions sur les horaires de permanence et coordonnées (page « Contenu »), les chèques-vacances (barème et offre du salarié), les remboursements (taux, plafonds, reste disponible), les droits et justificatifs demandés, la boutique, les prestataires/catalogues et l’agenda. Les réponses sont des règles par mots-clés : aucun service externe n’est appelé.
 
 Pour toute autre question, « Contacter un membre du CSE » envoie un message (5 en attente au maximum par salarié) : les administrateurs le voient dans **Salariés › Messages** (compteur des nouveaux), répondent ou le marquent traité, et la réponse s’affiche chez le salarié dans « Mes messages » de l’assistant (pastille sur la bulle).
+
+
+## Bon de commande et facture
+
+À la validation d’une commande par le CSE, le salarié obtient dans « Mes commandes » un **bon de commande PDF** (aperçu, impression, téléchargement). L’administrateur enregistre le paiement (« Marquer payée » dans Gestion des commandes) : une **facture PDF « PAYÉE »** est alors disponible. Les PDF sont générés dans le navigateur ; l’API `PATCH /api/orders/<id>` accepte `{"paid": true|false}` (administrateur, commande validée ou au-delà) et `paid` figure dans les commandes renvoyées.

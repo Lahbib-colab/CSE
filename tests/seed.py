@@ -44,7 +44,7 @@ def seed_demo(conn):
     names = {p[0]: p[1] for p in partners}
     for ref, email, lines in orders:
         oid = new_id()
-        conn.execute("INSERT INTO orders VALUES (?,?,?,?,?,?)", (oid, ref, users[email], "validated", None, year))
+        conn.execute("INSERT INTO orders(id,ref,user_id,statut,created,year) VALUES (?,?,?,?,?,?)", (oid, ref, users[email], "validated", None, year))
         for iid, q in lines:
             it = next(x for x in items if x[0] == iid)
             conn.execute(

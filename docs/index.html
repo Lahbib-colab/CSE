@@ -777,6 +777,8 @@ th.ac{width:310px}
 @media (max-width:1100px){th.ac{width:250px}.act-row{max-width:240px}}
 @media (max-width:1040px){th.ac{width:auto}}
 @media (min-width:1041px) and (max-width:1200px){th,td{padding:11px 9px}thead th{font-size:11.5px;letter-spacing:.04em}.act-row{gap:2px 2px}}
+.order-docs{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:0 18px 16px}
+.order-docs .pill{white-space:nowrap}
 </style>
 </head>
 <body>
@@ -1440,7 +1442,8 @@ function vMesCommandes(){
     <table><thead><tr><th>Article</th><th class="r">Qté</th><th class="r">Total CSE</th><th class="r">Économie</th></tr></thead><tbody>
     ${o.lines.map(l=>`<tr><td>${esc(l.nom)}<br><span class="mute">${esc(l.partner||"")}</span></td><td class="r num">${l.qte}</td><td class="r num">${money(l.pu*l.qte)}</td><td class="r num sub-badge">${money((l.pup-l.pu)*l.qte)}</td></tr>`).join("")}
     </tbody></table><div class="order-foot"><span><b class="num">${money(t.cse)}</b> à payer · prix public ${money(t.pub)}</span>
-    ${o.statut==="pending"?`<button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button>`:""}</div></section>`;}).join("")
+    ${o.statut==="pending"?`<button class="btn ghost small" data-act="cancel" data-id="${o.id}">Annuler la commande</button>`:""}</div>
+    <div class="order-docs">${docBtns(o)}</div></section>`;}).join("")
   :'<div class="empty">Vous n’avez pas encore passé de commande.<br><br><a class="btn red" href="#boutique">Aller à la boutique</a></div>'}`;
 }
 function vActus(){
@@ -1457,6 +1460,7 @@ function vInfos(){
   const faq=[
     ["Comment passer une commande ?","Ouvrez la boutique, ajoutez les articles au panier, puis validez. Votre commande passe en attente, puis le CSE la valide."],
     ["Comment l’économie est-elle calculée ?","Elle correspond à la différence entre le prix public et le prix CSE, multipliée par la quantité. Les tarifs de la boutique sont déjà préférentiels : il n’y a pas de budget ni de plafond d’achat."],
+    ["Où trouver mon bon de commande et ma facture ?","Dès que le CSE valide votre commande, un bon de commande en PDF apparaît dans « Mes commandes » : vous pouvez l’afficher, l’imprimer ou le télécharger. Une fois le paiement enregistré par le CSE, une facture portant la mention « PAYÉE » est disponible au même endroit."],
     ["Puis-je annuler une commande ?","Oui, tant qu’elle est en attente. Après validation, contactez le CSE. "],
     ["Où retirer ma commande ?","Au local du CSE, aux horaires de permanence, dès que le statut passe à « Prête à retirer »."],
     ["Comment demander un remboursement ?","Ouvrez la page Remboursements, choisissez « Sorties » ou « Activités sportives et culturelles (ASC) », indiquez le montant payé et la référence de votre justificatif. Le montant remboursé dépend du taux et des plafonds fixés par le CSE."]
@@ -1488,13 +1492,14 @@ function vAdminCommandes(){
   <div class="toolbar"><input type="search" id="oq" data-bind="oq" value="${esc(ui.oq)}" placeholder="Référence, salarié, article, prestataire" aria-label="Rechercher une commande">
   <select id="ost" data-bind="ost" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(STATUS).map(s=>`<option value="${s}"${ui.ost===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select>
   <span class="grow"></span><button class="btn ghost small" data-act="exp-csv">Exporter en CSV</button><button class="btn small" data-act="exp-pdf">Exporter en PDF</button></div>
-  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Économie</th><th>Statut</th></tr></thead><tbody>
+  <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Économie</th><th>Statut</th><th>Paiement</th></tr></thead><tbody>
   ${list.map(o=>{const t=totals(o.lines);return `<tr><td><span class="ref">${esc(o.ref)}</span><br><span class="mute">${o.date?esc(fmtStamp(o.date)):"Import tableur"}</span></td>
     <td class="emp"><b>${esc(userName(o.userId))}</b><span>${esc((byId(db.users,o.userId)||{}).mat||"")}</span></td>
     <td>${o.lines.map(l=>`<div>${l.qte} × ${esc(l.nom)} <span class="mute">· ${esc(l.partner||"")}</span></div>`).join("")}</td>
     <td class="r num"><b>${money(t.cse)}</b></td><td class="r num sub-badge">${money(t.sub)}</td>
-    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td></tr>`;}).join("")||`<tr><td colspan="6" class="empty">Aucune commande.</td></tr>`}
-  </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">${money(T.sub)}</td><td></td></tr></tfoot>`:""}</table></div>`;
+    <td><select class="st-sel" data-chg="setstatus" data-id="${o.id}" aria-label="Statut de ${esc(o.ref)}">${Object.keys(STATUS).map(s=>`<option value="${s}"${o.statut===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select></td>
+    <td class="actions">${payCell(o)}</td></tr>`;}).join("")||`<tr><td colspan="7" class="empty">Aucune commande.</td></tr>`}
+  </tbody>${list.length?`<tfoot><tr><td colspan="3">Total affiché</td><td class="r num">${money(T.cse)}</td><td class="r num sub-badge">${money(T.sub)}</td><td></td><td></td></tr></tfoot>`:""}</table></div>`;
 }
 function vAdminPrestataires(){
   return `<div class="page-head"><div><h2>Gestion des <span>prestataires</span></h2><p>Ajoutez un partenaire (billetterie, chocolatier, loisirs) puis ses articles.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn ghost" data-act="csv-import">Importer un catalogue</button><button class="btn red" data-act="p-add">Ajouter un prestataire</button></div></div>
@@ -2196,6 +2201,83 @@ async function saveFile(data,filename){
 }
 const exportName=ext=>"commandes-cse-"+todayStr()+"."+ext;
 
+/* ================= Bon de commande et facture (PDF) ================= */
+const DOC_OK=o=>o&&o.statut!=="pending"&&o.statut!=="cancelled";
+function orderDocPdf(o,kind){
+  const W=595,H=842,M=44,R=W-M,RED=[0.776,0.051,0.247],INK=[0.016,0.012,0.039],MUTE=[0.4,0.4,0.4],GRAY=[0.96,0.94,0.95];
+  const fac=kind==="facture",u=byId(db.users,o.userId)||{},s=db.site||{};
+  const pdf=new Pdf(W,H),num=(fac?"FAC-":"BC-")+o.ref,b={bold:1};
+  pdf.title=(fac?"Facture ":"Bon de commande ")+o.ref;
+  const t=totals(o.lines);
+  pdf.rect(0,H-14,W,14,RED);
+  pdf.text(M,H-52,s.nom||"CSE",16,{bold:1,color:INK});
+  [s.adresse,s.email,s.tel].filter(Boolean).forEach((x,i)=>pdf.text(M,H-70-i*12,x,9,{color:MUTE}));
+  pdf.text(R,H-52,fac?"FACTURE":"BON DE COMMANDE",18,{bold:1,color:RED,align:"right"});
+  pdf.text(R,H-70,"N° "+num,10,{bold:1,align:"right",color:INK});
+  pdf.text(R,H-83,"Commande du "+(o.date?fmtStamp(o.date):"—"),9,{align:"right",color:MUTE});
+  if(fac&&o.paid)pdf.text(R,H-95,"Payée le "+fmtStamp(o.paid),9,{align:"right",color:MUTE});
+  let y=H-132;
+  pdf.rect(M,y-62,R-M,70,GRAY);
+  pdf.text(M+12,y-8,"SALARIÉ",8,{bold:1,color:RED});
+  pdf.text(M+12,y-24,u.nom||"Salarié",12,{bold:1,color:INK});
+  pdf.text(M+12,y-39,[u.mat?"Matricule "+u.mat:"",u.email||""].filter(Boolean).join("  ·  "),9,{color:MUTE});
+  pdf.text(M+12,y-53,"Référence de commande : "+o.ref,9,{color:MUTE});
+  if(fac&&o.paid){
+    const bx=R-120,by=y-52;
+    [[bx,by,bx+104,by],[bx,by+40,bx+104,by+40],[bx,by,bx,by+40],[bx+104,by,bx+104,by+40]].forEach(l=>pdf.line(l[0],l[1],l[2],l[3],2.2,RED));
+    pdf.text(bx+52,by+13,"PAYÉE",20,{bold:1,color:RED,align:"center"});
+  }
+  y-=92;
+  const X={art:M+8,qte:R-190,pu:R-110,tot:R-8};
+  const head=()=>{pdf.rect(M,y-18,R-M,22,INK);
+    pdf.text(X.art,y-11,"Article",9,{bold:1,color:[1,1,1]});pdf.text(X.qte,y-11,"Qté",9,{bold:1,color:[1,1,1],align:"right"});
+    pdf.text(X.pu,y-11,"Prix CSE",9,{bold:1,color:[1,1,1],align:"right"});pdf.text(X.tot,y-11,"Total CSE",9,{bold:1,color:[1,1,1],align:"right"});y-=22;};
+  head();
+  o.lines.forEach(l=>{
+    const nm=wrapText(l.nom,10,X.qte-X.art-50,true),h=Math.max(30,nm.length*12+16);
+    if(y-h<150){pdf.newPage();y=H-60;head();}
+    nm.forEach((x,i)=>pdf.text(X.art,y-14-i*12,x,10,{bold:1,color:INK}));
+    pdf.text(X.art,y-14-nm.length*12+1,l.partner||"",8.5,{color:MUTE});
+    pdf.text(X.qte,y-14,String(l.qte),10,{align:"right",color:INK});
+    pdf.text(X.pu,y-14,eurTxt(l.pu),10,{align:"right",color:INK});
+    pdf.text(X.tot,y-14,eurTxt(l.pu*l.qte),10,{align:"right",color:INK,bold:1});
+    y-=h;pdf.line(M,y,R,y,0.5,[0.85,0.85,0.85]);
+  });
+  if(y<170){pdf.newPage();y=H-60;}
+  y-=22;
+  const row=(lab,val,o2)=>{o2=o2||{};pdf.text(R-190,y,lab,o2.big?12:10,{bold:o2.big,color:o2.color||INK});pdf.text(R-8,y,val,o2.big?12:10,{bold:o2.big,align:"right",color:o2.color||INK});y-=o2.big?20:16;};
+  row("Prix public",eurTxt(t.pub),{color:MUTE});
+  row("Économie CSE","- "+eurTxt(t.sub),{color:RED});
+  pdf.line(R-190,y+8,R,y+8,1,INK);y-=4;
+  row(fac?"Total payé":"Total à payer",eurTxt(t.cse),{big:1});
+  y-=14;
+  const note=fac
+    ?["Facture acquittée : règlement reçu"+(o.paid?" le "+fmtStamp(o.paid):"")+". Merci.","Document établi par le CSE pour les achats groupés réservés aux salariés. Il ne vaut pas facture du prestataire."]
+    :["Bon de commande validé par le CSE. Le règlement s’effectue auprès du CSE ; une facture portant la mention « PAYÉE » vous sera remise dès réception du paiement.","Retrait au local du CSE, aux horaires de permanence"+(s.permanence&&s.permanence!=="À définir"?" ("+s.permanence+")":"")+"."];
+  note.forEach(n=>wrapText(n,9,R-M,false).forEach(x=>{pdf.text(M,y,x,9,{color:MUTE});y-=12;}));
+  pdf.pages.forEach((p,i)=>{pdf.cur=p;pdf.line(M,40,R,40,0.5,[0.85,0.85,0.85]);pdf.text(M,28,(s.nom||"CSE")+" · "+num,8,{color:MUTE});pdf.text(R,28,"Page "+(i+1)+" / "+pdf.pages.length,8,{align:"right",color:MUTE});});
+  return pdf.build();
+}
+const payCell=o=>o.paid?`<span class="pill ok">Payée</span> <button class="link-btn" data-act="unpay" data-id="${o.id}">Annuler</button>`:(DOC_OK(o)?`<button class="btn small" data-act="pay" data-id="${o.id}">Marquer payée</button>`:`<span class="mute">—</span>`);
+let docCur=null;
+function showOrderDoc(id,kind){
+  const o=byId(db.orders,id);
+  if(!o||!DOC_OK(o)||(o.userId!==cur.id&&cur.role!=="admin")||(kind==="facture"&&!o.paid)){toast("Document indisponible");return;}
+  if(docCur&&docCur.url)URL.revokeObjectURL(docCur.url);
+  const blob=orderDocPdf(o,kind),name=(kind==="facture"?"facture-":"bon-de-commande-")+o.ref+".pdf";
+  docCur={blob,name,url:URL.createObjectURL(blob)};
+  openModal(`<h3 id="modal-title">${kind==="facture"?"Facture":"Bon de commande"} ${esc(o.ref)}</h3><iframe class="viewer" src="${esc(docCur.url)}" title="${esc(name)}"></iframe>
+  <div class="row-actions"><button class="btn red" data-act="doc-print">Imprimer</button><button class="btn ghost" data-act="doc-dl">Télécharger le PDF</button><button class="btn ghost" data-close>Fermer</button></div>
+  <p class="mute" style="font-size:13px;margin-top:8px">Si l’aperçu ne s’affiche pas (certains téléphones), utilisez « Télécharger le PDF ».</p>`);
+}
+function printOrderDoc(){
+  if(!docCur)return;
+  const f=document.querySelector("iframe.viewer");
+  try{f.contentWindow.focus();f.contentWindow.print();}catch(e){if(!window.open(docCur.url,"_blank"))saveFile(docCur.blob,docCur.name);}
+}
+const docBtns=o=>!DOC_OK(o)?(o.statut==="pending"?'<span class="mute" style="font-size:13px">Bon de commande disponible après validation</span>':""):
+  `<button class="btn small" data-act="doc-view" data-id="${o.id}" data-k="bon">Bon de commande (PDF)</button>`+(o.paid?` <button class="btn red small" data-act="doc-view" data-id="${o.id}" data-k="facture">Facture · PAYÉE</button>`:` <span class="pill">Paiement en attente</span>`);
+
 /* ================= Actions ================= */
 function addToCart(id,n){const c=cart.find(x=>x.itemId===id);if(c)c.qte+=n;else cart.push({itemId:id,qte:n});saveCart();}
 const SIT={seul:"Seul(e)",marie:"Marié(e)",pacse:"Pacsé(e)",concubin:"Concubin(e) / union libre"};
@@ -2463,7 +2545,10 @@ const A={
     db.orders.push(o);saveDb();cart=[];saveCart();toast("Commande "+o.ref+" envoyée au CSE");go("commandes");
   },
   cancel(d){openConfirm("Annuler cette commande ?","Annuler la commande",()=>{const o=byId(db.orders,d.id);if(o&&o.statut==="pending"){o.statut="cancelled";saveDb();render();toast("Commande annulée");}});},
-  quick(d){const o=byId(db.orders,d.id);if(o){o.statut=d.s;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());}},
+  "doc-view"(d){showOrderDoc(d.id,d.k);},"doc-print"(){printOrderDoc();},"doc-dl"(){if(docCur)saveFile(docCur.blob,docCur.name);},
+  pay(d){const o=byId(db.orders,d.id);if(o&&DOC_OK(o)){o.paid=new Date().toISOString();saveDb();render();toast("Commande "+o.ref+" : paiement enregistré");}},
+  unpay(d){const o=byId(db.orders,d.id);if(o){o.paid=null;saveDb();render();toast("Commande "+o.ref+" : paiement retiré");}},
+  quick(d){const o=byId(db.orders,d.id);if(o){o.statut=d.s;if(d.s==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[d.s].toLowerCase());}},
   "p-add"(){partnerForm();},
   "p-edit"(d){partnerForm(byId(db.partners,d.id));},
   "p-cat"(d){const p=byId(db.partners,d.id);if(p)catalogModal(p);},
@@ -2497,7 +2582,7 @@ const A={
   "site-edit"(){siteForm();},
   "reset-db"(){openConfirm(remote?"Recréer la base de test pour tous les utilisateurs ? Toutes les données actuelles seront remplacées.":"Recréer la base de test ? Les modifications faites ici seront perdues.","Réinitialiser",async()=>{const email=cur.email;await seedDb();cur=db.users.find(u=>u.email===email)||db.users[0];store.set("cse_session",cur.id,true);loadCart();renderChrome();render();toast("Base de test réinitialisée");});}
 };
-const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i){i.stock=el.value;saveDb();render();toast(i.nom+" : "+STOCK[i.stock].toLowerCase());}},setstatus(d,el){const o=byId(db.orders,d.id);if(o){o.statut=el.value;saveDb();toast("Commande "+o.ref+" : "+STATUS[o.statut].toLowerCase());}}};
+const CHG={setstock(d,el){const i=byId(db.items,d.id);if(i){i.stock=el.value;saveDb();render();toast(i.nom+" : "+STOCK[i.stock].toLowerCase());}},setstatus(d,el){const o=byId(db.orders,d.id);if(o){o.statut=el.value;if(el.value==="cancelled")o.paid=null;saveDb();render();toast("Commande "+o.ref+" : "+STATUS[o.statut].toLowerCase());}}};
 
 /* ================= Événements ================= */
 const view=$("view");

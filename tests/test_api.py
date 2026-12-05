@@ -186,6 +186,28 @@ class ApiTests(unittest.TestCase):
         c = self.sal()
         self.assertEqual(c.call("PATCH", "/api/orders/" + theirs["id"], {"statut": "cancelled"})[0], 404)
 
+    def test_order_payment_flow(self):
+        a = self.admin()
+        c = self.sal()
+        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})
+        self.assertEqual(st, 200, r)
+        oid = r["id"]
+        # le salarié ne peut pas déclarer un paiement
+        self.assertEqual(c.call("PATCH", "/api/orders/" + oid, {"paid": True})[0], 403)
+        # pas de paiement avant validation
+        self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"paid": True})[0], 409)
+        self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"statut": "validated"})[0], 200)
+        self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"paid": True})[0], 200)
+        mine = [o for o in c.call("GET", "/api/bootstrap")[1]["db"]["orders"] if o["id"] == oid][0]
+        self.assertEqual(mine["statut"], "validated")
+        self.assertTrue(mine["paid"])
+        # un changement de statut conserve le paiement ; l'annulation le retire
+        a.call("PATCH", "/api/orders/" + oid, {"statut": "ready"})
+        mine = [o for o in c.call("GET", "/api/bootstrap")[1]["db"]["orders"] if o["id"] == oid][0]
+        self.assertTrue(mine["paid"])
+        self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {"paid": False})[0], 200)
+        self.assertEqual(a.call("PATCH", "/api/orders/" + oid, {})[0], 400)
+
     def test_admin_cannot_order(self):
         a = self.admin()
         self.assertEqual(a.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})[0], 403)
