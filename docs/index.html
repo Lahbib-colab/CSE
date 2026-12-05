@@ -827,6 +827,17 @@ body:has(#modal:not([hidden])) .bot-fab{display:none}
   .ch-side{border-right:0}.ch-back{display:grid}.ch-m{max-width:88%}
 }
 
+
+/* Conversation dans l'assistant */
+.bot-th{display:none}
+.bot.th-mode .bot-log,.bot.th-mode .bot-tools,.bot.th-mode .bot-in{display:none}
+.bot.th-mode .bot-th{display:flex;flex-direction:column;flex:1;min-height:0;background:var(--soft)}
+.bot-thh{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--paper);border-bottom:1px solid var(--line)}
+.bot-thh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.bot-thh a{font-size:12.5px;font-weight:700;color:var(--red)}
+.bot-thh .bot-chip{min-height:32px;padding:0 8px}.bot-thh .ico{width:16px;height:16px}
+.bot-th .ch-log{padding:12px}.bot-th .ch-m{max-width:88%}
+.bot-th .ch-row{padding:8px;background:var(--paper);border-top:1px solid var(--line)}.bot-th .ch-row textarea{min-height:42px}
+.bot-msg[data-th-open]{cursor:pointer}.bot-msg[data-th-open]:hover{background:var(--soft)}
 </style>
 </head>
 <body>
@@ -2834,7 +2845,30 @@ function botContact(prefill){
 }
 function botMine_(){
   const l=botMine();botMarkSeen();botBadge();
-  botPush("bot",l.length?`<p>Vos conversations avec le CSE :</p>`+l.slice(0,5).map(m=>{const la=chLast(m),u=chUnread(m,false);return `<div class="bot-msg"><div><span class="ref">${esc(m.ref)}</span> <span class="pill ${u?"pending":(BOT_ST[m.statut]||[""])[0]}">${u?u+" nouveau"+(u>1?"x":""):(m.statut==="done"?"Réponse reçue":"En attente")}</span></div><b>${esc(m.sujet)}</b><p class="bot-sm">${la.role==="admin"?"<b>CSE :</b> ":"Vous : "}${esc(String(la.texte).slice(0,140))}${String(la.texte).length>140?"…":""}</p></div>`;}).join(""):"<p>Vous n’avez encore envoyé aucun message.</p>",{chips:(l.length?[{l:"Ouvrir la messagerie",act:"msgr"}]:[]).concat([{l:"Écrire au CSE",act:"contact"}])});
+  botPush("bot",l.length?`<p>Vos conversations avec le CSE :</p>`+l.slice(0,5).map(m=>{const la=chLast(m),u=chUnread(m,false);return `<div class="bot-msg" data-th-open="${m.id}" role="button" tabindex="0"><div><span class="ref">${esc(m.ref)}</span> <span class="pill ${u?"pending":(BOT_ST[m.statut]||[""])[0]}">${u?u+" nouveau"+(u>1?"x":""):(m.statut==="done"?"Réponse reçue":"En attente")}</span></div><b>${esc(m.sujet)}</b><p class="bot-sm">${la.role==="admin"?"<b>CSE :</b> ":"Vous : "}${esc(String(la.texte).slice(0,140))}${String(la.texte).length>140?"…":""}</p></div>`;}).join(""):"<p>Vous n’avez encore envoyé aucun message.</p>",{chips:(l.length?[{l:"Ouvrir la conversation",act:"msgr"}]:[]).concat([{l:"Écrire au CSE",act:"contact"}])});
+}
+function botThOpen(id){botSt.th=id;botSt.thSig="";botThDraw(true);}
+function botThDraw(force){
+  const p=document.getElementById("bot");if(!p)return;
+  let box=document.getElementById("bot-th");
+  if(!box){box=document.createElement("div");box.id="bot-th";box.className="bot-th";p.appendChild(box);}
+  const m=botSt.th&&chMine(false).find(x=>x.id===botSt.th);
+  if(!m){botSt.th=null;p.classList.remove("th-mode");box.innerHTML="";return;}
+  p.classList.add("th-mode");
+  if(botSt.open&&chUnread(m,false)){chFil(m).forEach(x=>{if(x.role==="admin")x.lu=true;});chatRead(m.id);setTimeout(()=>{renderChrome();},0);}
+  const sig=JSON.stringify(chFil(m).map(x=>[x.id,x.lu]));
+  if(!force&&sig===botSt.thSig)return;botSt.thSig=sig;
+  const a=document.activeElement,keep=a&&a.id==="bot-thin",pos=keep?a.selectionStart:0;
+  box.innerHTML=`<div class="bot-thh"><button type="button" class="bot-chip" data-th="back" aria-label="Retour à l’assistant">${ico("back")}</button><b>${esc(m.sujet)}</b><a href="#messagerie" data-th="wide" data-bot-go="messagerie">Agrandir</a></div><div class="ch-log" id="bot-thlog">${chBubbles(m,false)}</div><div class="ch-row"><textarea id="bot-thin" rows="2" maxlength="1000" placeholder="Votre message… (Entrée pour envoyer)" aria-label="Votre message">${esc(chtSt.draft[m.id]||"")}</textarea><button type="button" class="btn red small" data-th="send" aria-label="Envoyer">${ico("send")}</button></div>`;
+  const lg=document.getElementById("bot-thlog");if(lg)lg.scrollTop=lg.scrollHeight;
+  if(keep){const n=document.getElementById("bot-thin");if(n){n.focus();try{n.setSelectionRange(pos,pos);}catch(e){}}}
+}
+async function botThSend(){
+  const id=botSt.th,t=(chtSt.draft[id]||"").trim();if(!id||!t||chtSt.busy)return;
+  chtSt.busy=true;const err=await chatPost(id,t);chtSt.busy=false;
+  if(err){toast(err);return;}
+  chtSt.draft[id]="";renderChrome();botThDraw(true);
+  const n=document.getElementById("bot-thin");if(n&&window.innerWidth>760)try{n.focus();}catch(e){}
 }
 function botGreet(){
   const f=(cur.nom||"").split(" ")[0];
@@ -2845,7 +2879,7 @@ function botDraw(){
   lg.innerHTML=botSt.log.map((m,i)=>`<div class="bot-m ${m.who==='bot'?'cse':'me'}"><div class="bot-b">${m.html}</div>${m.chips&&i===botSt.log.length-1?`<div class="bot-chips">${m.chips.map((c,j)=>`<button type="button" class="bot-chip" data-bot-chip="${j}">${esc(c.l)}</button>`).join("")}</div>`:""}</div>`).join("");
   lg.scrollTop=lg.scrollHeight;
 }
-function botBadge(){const f=document.getElementById("bot-fab");if(!f)return;const n=botUnseen();f.classList.toggle("has-new",n>0);f.setAttribute("aria-label",(botSt.open?"Fermer":"Ouvrir")+" l’assistant du CSE"+(n?" ("+n+" réponse"+(n>1?"s":"")+" reçue"+(n>1?"s":"")+")":""));}
+function botBadge(){const f=document.getElementById("bot-fab");if(!f)return;if(botSt.th&&botSt.open)botThDraw();const n=botUnseen();f.classList.toggle("has-new",n>0);f.setAttribute("aria-label",(botSt.open?"Fermer":"Ouvrir")+" l’assistant du CSE"+(n?" ("+n+" réponse"+(n>1?"s":"")+" reçue"+(n>1?"s":"")+")":""));}
 function botToggle(open){
   botSt.open=open===undefined?!botSt.open:open;
   const p=document.getElementById("bot"),f=document.getElementById("bot-fab");if(!p)return;
@@ -2869,6 +2903,9 @@ function botMount(){
       f.addEventListener("click",()=>botToggle());
       p.addEventListener("click",e=>{
         if(e.target.closest("#bot-x")){botToggle(false);return;}
+        const th=e.target.closest("[data-th]");
+        if(th){const k=th.dataset.th;if(k==="back"){botSt.th=null;botThDraw();}else if(k==="send")botThSend();else if(k==="wide"){chtSt.sel=botSt.th;botSt.th=null;botThDraw();if(window.innerWidth<=760)botToggle(false);if(location.hash==="#messagerie")render();}return;}
+        const to=e.target.closest("[data-th-open]");if(to){botThOpen(to.dataset.thOpen);return;}
         const g=e.target.closest("[data-bot-go]");if(g){if(window.innerWidth<=760)botToggle(false);return;}
         const ch=e.target.closest("[data-bot-chip]");
         if(ch){const last=botSt.log[botSt.log.length-1],c=last&&last.chips&&last.chips[+ch.dataset.botChip];if(c)botChip(c);return;}
@@ -2886,6 +2923,8 @@ function botMount(){
           botPush("bot","<p>✅ Votre message a bien été transmis à l’équipe du CSE. Vous pouvez poursuivre l’échange dans votre messagerie.</p>",{chips:[{l:"Ouvrir la conversation",act:"msgr"},{l:"Autre question",act:"menu"}]});
         }
       });
+      p.addEventListener("input",e=>{if(e.target.id==="bot-thin"&&botSt.th)chtSt.draft[botSt.th]=e.target.value;});
+      p.addEventListener("keydown",e=>{if(e.target.id==="bot-thin"&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();botThSend();}});
       document.addEventListener("keydown",e=>{if(e.key==="Escape"&&botSt.open&&document.getElementById("modal").hidden)botToggle(false);});
     }
     botBadge();
@@ -2894,7 +2933,7 @@ function botMount(){
 function botChip(c){
   if(c.act==="contact"){botPush("me","<p>"+esc(c.l||"Contacter un membre du CSE")+"</p>");botSt.log=botSt.log.filter(m=>!m.form);botContact(c.q||"");return;}
   if(c.act==="mine"){botMine_();return;}
-  if(c.act==="msgr"){if(window.innerWidth<=760)botToggle(false);if(location.hash==="#messagerie")render();else location.hash="#messagerie";return;}
+  if(c.act==="msgr"){const l=botMine(),id=(chtSt.sel&&l.some(m=>m.id===chtSt.sel))?chtSt.sel:(l[0]&&l[0].id);if(id)botThOpen(id);else botMine_();return;}
   if(c.act==="menu"){botPush("bot","<p>Sur quel sujet puis-je vous aider ?</p>",{chips:botChipsMain()});return;}
   botPush("me","<p>"+esc(c.l)+"</p>");botReply(c.q||c.l);
 }
@@ -2921,7 +2960,7 @@ function chList(adm){
   }
   return l.slice().sort((a,b)=>String(chLast(b).created).localeCompare(String(chLast(a).created)));
 }
-function chThread(m,adm){
+function chBubbles(m,adm){
   const f=chFil(m),own=adm?"admin":"salarie";let day="",h="",lastOwn=-1;
   f.forEach((x,i)=>{if(x.role===own)lastOwn=i;});
   f.forEach((x,i)=>{
@@ -2929,6 +2968,10 @@ function chThread(m,adm){
     const mine=x.role===own;
     h+=`<div class="ch-m ${mine?"me":"them"}"><div class="ch-b">${chHtml(x.texte)}</div><div class="ch-t">${mine?"":esc(adm?userName(m.userId):"CSE")+" · "}${esc(chHour(x.created))}${mine&&i===lastOwn?(x.lu?" · Lu":" · Envoyé"):""}</div></div>`;
   });
+  return h;
+}
+function chThread(m,adm){
+  const h=chBubbles(m,adm);
   const st=adm?(m.statut==="new"?["pending","À répondre"]:["ok","Traité"]):(m.statut==="new"?["pending","En attente de réponse"]:["ok","Répondu"]);
   return `<div class="ch-head"><button class="ch-back" data-act="ch-back" aria-label="Retour aux conversations">${ico("back")}</button><div class="ch-hm"><b>${esc(m.sujet)}</b><span>${adm?esc(userName(m.userId))+" · "+esc((byId(db.users,m.userId)||{}).mat||"")+" · ":""}${esc(m.ref)}</span></div><span class="pill ${st[0]}">${st[1]}</span>${adm?(m.statut==="new"?`<button class="btn small" data-act="ch-done" data-id="${m.id}">Marquer traité</button>`:`<button class="btn small ghost" data-act="ch-open" data-id="${m.id}">Rouvrir</button>`):""}</div>
   <div class="ch-log" id="chat-log" tabindex="0" aria-label="Messages de la conversation">${h}</div>

@@ -819,3 +819,14 @@ body:has(#modal:not([hidden])) .bot-fab{display:none}
   .chat-app.has-sel .ch-side{display:none}.chat-app:not(.has-sel) .ch-main{display:none}
   .ch-side{border-right:0}.ch-back{display:grid}.ch-m{max-width:88%}
 }
+
+/* Conversation dans l'assistant */
+.bot-th{display:none}
+.bot.th-mode .bot-log,.bot.th-mode .bot-tools,.bot.th-mode .bot-in{display:none}
+.bot.th-mode .bot-th{display:flex;flex-direction:column;flex:1;min-height:0;background:var(--soft)}
+.bot-thh{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--paper);border-bottom:1px solid var(--line)}
+.bot-thh b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.bot-thh a{font-size:12.5px;font-weight:700;color:var(--red)}
+.bot-thh .bot-chip{min-height:32px;padding:0 8px}.bot-thh .ico{width:16px;height:16px}
+.bot-th .ch-log{padding:12px}.bot-th .ch-m{max-width:88%}
+.bot-th .ch-row{padding:8px;background:var(--paper);border-top:1px solid var(--line)}.bot-th .ch-row textarea{min-height:42px}
+.bot-msg[data-th-open]{cursor:pointer}.bot-msg[data-th-open]:hover{background:var(--soft)}
