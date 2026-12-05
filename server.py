@@ -582,7 +582,7 @@ def budget_c(conn, u, docs=None, bar=None):
 def check_dossier(conn, u):
     bar = load_bareme(conn)
     if bar["requireDossier"] and droits_info(u, docs_of(conn, u["id"]), bar)["etat"] != "validated":
-        raise ApiError(409, "Votre dossier de droits n’est pas validé : complétez-le dans la page « Mes droits ».")
+        raise ApiError(409, "Votre dossier de droits n’est pas validé (requis pour les remboursements) : complétez-le dans la page « Mes droits ».")
 
 
 def v_droits(b):
@@ -981,7 +981,6 @@ def create_order(ctx):
                 raise ApiError(400, "La quantité maximale par article est 20.")
             rows.append((it, q))
         sub = sum((it["pup_c"] - it["pu_c"]) * q for it, q in rows)
-        check_dossier(conn, u)
         oid, ref = new_id(), next_ref(conn, "orders", "CSE")
         conn.execute("INSERT INTO orders(id,ref,user_id,statut,created,year) VALUES (?,?,?,?,?,?)", (oid, ref, u["id"], "pending", now_iso(), year))
         for it, q in rows:

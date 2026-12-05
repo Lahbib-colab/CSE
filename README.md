@@ -151,3 +151,7 @@ Pour toute autre question, « Contacter un membre du CSE » envoie un message (5
 ## Article en rupture dans une commande
 
 Quand un article passe en rupture, indisponible ou est retiré de la boutique, les salariés ayant une commande en attente ou validée contenant cet article sont prévenus (bandeau sur l’accueil et dans « Mes commandes », article marqué « Indisponible »). Ils peuvent retirer l’article (`PATCH /api/orders/<id>` avec `{"dropUnavailable": true}` ; la commande est annulée s’il ne reste rien) ou annuler la commande. Une commande déjà payée ne se modifie qu’auprès du CSE. L’administrateur voit le nombre de commandes concernées au changement de stock et le repère dans la liste des commandes.
+
+## Justificatifs et recherche (administrateur)
+
+La boutique n’exige **aucun justificatif** : seuls les remboursements (sorties, ASC) et les chèques-vacances s’appuient sur le dossier de droits. Dans l’espace administrateur, des champs de recherche par **n° de commande/demande ou nom** sont disponibles sur Commandes, Remboursements, Droits, Salariés et Chèques-vacances.

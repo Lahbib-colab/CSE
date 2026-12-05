@@ -1254,7 +1254,10 @@ function startSession(u){
 function logout(){forced=false;cur=null;store.del("cse_session",true);closeModal();showLogin();}
 
 /* ================= Routage ================= */
-const ui={pcat:"",pq:"",scat:"",sp:"",sq:"",qty:{},oq:"",ost:"",ap:"",rst:""};
+const ui={pcat:"",pq:"",scat:"",sp:"",sq:"",qty:{},oq:"",ost:"",ap:"",rst:"",rq:"",dq:"",uq:"",cq:""};
+const hitU=(uid,q)=>{q=(q||"").trim().toLowerCase();if(!q)return true;const u=byId(db.users,uid)||{};return (u.nom+" "+(u.mat||"")+" "+(u.email||"")).toLowerCase().includes(q);};
+const sbar=(id,k,ph)=>`<div class="toolbar"><input type="search" id="${id}" data-bind="${k}" value="${esc(ui[k])}" placeholder="${ph}" aria-label="${ph}"></div>`;
+
 const ROUTES={
   droits:{fn:()=>vDroits(),sal:true},
   cheques:{fn:()=>vCheques(),sal:true},
@@ -1494,7 +1497,7 @@ function vAdminCommandes(){
   const list=adminOrders();
   const T=totals(list.reduce((a,o)=>a.concat(o.lines),[]));
   return `<div class="page-head"><div><h2>Gestion des <span>commandes</span></h2><p>Modifiez le statut de chaque commande salarié.</p></div></div>
-  <div class="toolbar"><input type="search" id="oq" data-bind="oq" value="${esc(ui.oq)}" placeholder="Référence, salarié, article, prestataire" aria-label="Rechercher une commande">
+  <div class="toolbar"><input type="search" id="oq" data-bind="oq" value="${esc(ui.oq)}" placeholder="N° de commande, nom du salarié, article…" aria-label="Rechercher par numéro de commande ou nom">
   <select id="ost" data-bind="ost" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(STATUS).map(s=>`<option value="${s}"${ui.ost===s?" selected":""}>${STATUS[s]}</option>`).join("")}</select>
   <span class="grow"></span><button class="btn ghost small" data-act="exp-csv">Exporter en CSV</button><button class="btn small" data-act="exp-pdf">Exporter en PDF</button></div>
   <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Articles</th><th class="r">Total CSE</th><th class="r">Économie</th><th>Statut</th><th>Paiement</th></tr></thead><tbody>
@@ -1524,8 +1527,8 @@ function vAdminArticles(){
 }
 function vAdminSalaries(){
   return `<div class="page-head"><div><h2>Gestion des <span>salariés</span></h2><p>Comptes de connexion des salariés et des administrateurs.</p></div><button class="btn red" data-act="u-add">Ajouter un salarié</button></div>
-  <div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th class="r">Économies</th><th>Dernière connexion</th><th class="ac"></th></tr></thead><tbody>
-  ${db.users.map(u=>`<tr><td class="emp"><b>${esc(u.nom)}${u.actif?"":' <span class="pill bad">Désactivé</span>'}</b><span>${esc(u.mat||(u.role==="admin"?"Administrateur":"—"))}</span></td><td>${esc(u.email)}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
+  ${sbar("uq","uq","Rechercher un salarié (nom, matricule, e-mail)")}<div class="table-wrap"><table><thead><tr><th>Nom</th><th>E-mail</th><th>Rôle</th><th class="r">Économies</th><th>Dernière connexion</th><th class="ac"></th></tr></thead><tbody>
+  ${db.users.filter(u=>hitU(u.id,ui.uq)).map(u=>`<tr><td class="emp"><b>${esc(u.nom)}${u.actif?"":' <span class="pill bad">Désactivé</span>'}</b><span>${esc(u.mat||(u.role==="admin"?"Administrateur":"—"))}</span></td><td>${esc(u.email)}</td><td><span class="pill ${u.role==="admin"?"admin":""}">${u.role==="admin"?"Administrateur":"Salarié"}</span></td>
   <td class="r num">${u.role==="admin"?"—":money(usedBy(u.id))}</td><td>${esc(fmtStamp(lastLoginOf(u)))}</td>
   <td class="actions"><div class="act-row"><button class="link-btn" data-act="u-edit" data-id="${u.id}">Modifier</button>${u.id!==cur.id?`<button class="link-btn" data-act="u-reset" data-id="${u.id}" title="Réinitialiser le mot de passe" aria-label="Réinitialiser le mot de passe de ${esc(u.nom)}">Mot de passe</button><button class="link-btn danger" data-act="u-del" data-id="${u.id}">Supprimer</button>`:""}</div></td></tr>`).join("")}
   </tbody></table></div><p class="mute" style="margin-top:10px;font-size:13px">Les mots de passe sont enregistrés sous forme d’empreinte SHA-256 salée.</p>`;
@@ -1711,14 +1714,14 @@ function vAdminRemboursements(){
   const yr=String(new Date().getFullYear());
   const pend=db.refunds.filter(r=>r.statut==="pending");
   const granted=db.refunds.filter(r=>(r.statut==="approved"||r.statut==="paid")&&yearOf(r.created)===yr).reduce((t,r)=>t+r.accorde,0);
-  const list=db.refunds.filter(r=>!ui.rst||r.statut===ui.rst).sort((a,b)=>b.created.localeCompare(a.created));
+  const rq=ui.rq.trim().toLowerCase(),list=db.refunds.filter(r=>(!ui.rst||r.statut===ui.rst)&&(!rq||(r.ref+" "+r.titre).toLowerCase().includes(rq)||hitU(r.userId,rq))).sort((a,b)=>b.created.localeCompare(a.created));
   return `<div class="page-head"><div><h2>Gestion des <span>remboursements</span></h2><p>Fixez le taux et les plafonds, puis traitez les demandes. Le montant accordé ne peut jamais dépasser le plafond.</p></div></div>
   <div class="kpis">${kpi("À traiter",pend.length,"demande"+(pend.length>1?"s":"")+" en attente",true)}${kpi("Accordé en "+yr,money(granted),"demandes acceptées ou remboursées")}${kpi("Demandes",db.refunds.length,"depuis l’ouverture")}${kpi("Types ouverts",RTYPES.filter(t=>rulesOf(t).actif).length,"sur "+RTYPES.length)}</div>
   <div class="panel"><h3>Règles de remboursement</h3><p class="hint">Un plafond à 0 signifie aucun plafond. Les règles s’appliquent aux demandes en attente ; les montants déjà accordés ne changent pas.</p>
   <div class="table-wrap"><table style="min-width:640px"><thead><tr><th>Type</th><th class="r">Taux</th><th class="r">Plafond par demande</th><th class="r">Plafond annuel par salarié</th><th>Statut</th><th></th></tr></thead><tbody>
   ${RTYPES.map(t=>{const ru=rulesOf(t);return `<tr><td><b>${esc(ru.label)}</b></td><td class="r num">${ru.taux} %</td><td class="r num">${ru.plafond>0?money(ru.plafond):"Aucun"}</td><td class="r num">${ru.annuel>0?money(ru.annuel):"Aucun"}</td><td><span class="pill ${ru.actif?"ok":""}">${ru.actif?"Ouvert":"Fermé"}</span></td><td class="actions"><button class="link-btn" data-act="rule-edit" data-t="${t}">Modifier</button></td></tr>`;}).join("")}
   </tbody></table></div></div>
-  <div class="panel"><h3>Demandes</h3><div class="toolbar"><select id="rst" data-bind="rst" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(RSTATUS).map(k=>`<option value="${k}"${ui.rst===k?" selected":""}>${RSTATUS[k]}</option>`).join("")}</select></div>
+  <div class="panel"><h3>Demandes</h3><div class="toolbar"><input type="search" id="rq" data-bind="rq" value="${esc(ui.rq)}" placeholder="N° de demande ou nom du salarié" aria-label="Rechercher par numéro de demande ou nom"><select id="rst" data-bind="rst" aria-label="Filtrer par statut"><option value="">Tous les statuts</option>${Object.keys(RSTATUS).map(k=>`<option value="${k}"${ui.rst===k?" selected":""}>${RSTATUS[k]}</option>`).join("")}</select></div>
   <div class="table-wrap"><table><thead><tr><th>Référence</th><th>Salarié</th><th>Dépense</th><th class="r">Payé</th><th class="r">Remboursement</th><th>Justificatif</th><th>Statut</th><th></th></tr></thead><tbody>
   ${list.map(r=>`<tr><td><span class="ref">${esc(r.ref)}</span><br><span class="mute">${esc(fmtStamp(r.created))}</span></td><td class="emp"><b>${esc(userName(r.userId))}</b><span>${esc((byId(db.users,r.userId)||{}).mat||"")}</span></td>
     <td><b>${esc(r.titre)}</b><br><span class="mute">${esc(rulesOf(r.type).label)} · ${esc(fmtDay(r.date))}</span>${r.note?`<br><span class="mute" style="font-size:12px">${esc(r.note)}</span>`:""}</td>
@@ -2327,7 +2330,7 @@ function vDroits(){
   <div class="panel" style="margin-bottom:16px"><h3>Ma déclaration <span class="pill ${et[0]}">${et[1]}</span></h3>
   ${decl?`<p>${esc(SIT[d.situation])} · ${d.enfants} enfant${d.enfants>1?"s":""} à charge${(d.enfantsNes||[]).length?" (nés en "+d.enfantsNes.join(", ")+")":""} · classification <b>${esc(d.classif)}</b> <span class="mute">(${esc(kg(d.classif))})</span></p>`:`<p class="mute">Indiquez votre situation familiale, votre nombre d’enfants à charge et votre classification (convention collective de la métallurgie, visible sur la fiche de paie, ex. C6).</p>`}
   ${estBlock(d)}
-  ${db.bareme.requireDossier&&d.etat!=="validated"?'<p class="mute" style="font-size:13px"><b>Les commandes et remboursements sont bloqués tant que le dossier n’est pas validé.</b></p>':""}</div>
+  ${db.bareme.requireDossier&&d.etat!=="validated"?'<p class="mute" style="font-size:13px"><b>Les remboursements et les chèques-vacances restent bloqués tant que le dossier n’est pas validé ; la boutique ne demande aucun justificatif.</b></p>':""}</div>
   ${decl?`<div class="section-title"><h3>Justificatifs à fournir</h3></div>${rows}`:""}`;
 }
 function bannerDroits(){
@@ -2341,10 +2344,10 @@ function vAdminDroits(){
   const queue=sal.filter(u=>droitsInfo(u)&&droitsInfo(u).docs.length);
   const todo=sal.filter(u=>droitsInfo(u)&&droitsInfo(u).etat!=="validated");
   return `<div class="page-head"><div><h2>Droits et <span>justificatifs</span></h2><p>Vérifiez les justificatifs des salariés. Les tarifs de la boutique sont préférentiels : il n’y a pas de budget à fixer.</p></div><button class="btn ghost" data-act="b-edit">Paramètres du dossier</button></div>
-  <p class="mute" style="margin-bottom:12px">Dossier obligatoire pour commander ou demander un remboursement : <b>${b.requireDossier?"oui":"non"}</b>.</p>
+  <p class="mute" style="margin-bottom:12px">Dossier validé obligatoire pour les remboursements (sorties, ASC) : <b>${b.requireDossier?"oui":"non"}</b>.</p>
   <div class="section-title"><h3>Dossiers des salariés (${todo.length} à traiter)</h3></div>
-  <div class="table-wrap"><table><thead><tr><th>Salarié</th><th>Déclaration</th><th>Justificatifs</th><th>État</th><th></th></tr></thead><tbody>
-  ${sal.map(u=>{const d=droitsInfo(u),et=ETAT[d.etat]||ETAT.incomplete;
+  ${sbar("dq","dq","Rechercher un salarié (nom, matricule)")}<div class="table-wrap"><table><thead><tr><th>Salarié</th><th>Déclaration</th><th>Justificatifs</th><th>État</th><th></th></tr></thead><tbody>
+  ${sal.filter(u=>hitU(u.id,ui.dq)).map(u=>{const d=droitsInfo(u),et=ETAT[d.etat]||ETAT.incomplete;
     return `<tr><td><b>${esc(u.nom)}</b><br><span class="mute">${esc(u.mat||"")}</span></td>
     <td>${d.situation?esc(SIT[d.situation])+" · "+d.enfants+" enf.<br>Classif. <b>"+esc(d.classif)+"</b>":'<span class="mute">Non renseignée</span>'}</td>
     <td>${d.docs.map(x=>`<div style="margin-bottom:4px">${esc(({famille:"Famille",domicile:"Domicile",paie:"Paie"})[x.kind])} : ${viewBtn(fileUrl({id:x.fileId}),x)} ${dpill(x.statut)}${x.statut!=="validated"?` <button class="link-btn" data-act="d-ok" data-id="${x.id}">Valider</button>`:""}${x.statut!=="refused"?` <button class="link-btn danger" data-act="d-no" data-id="${x.id}">Refuser</button>`:""}${x.note?`<br><span class="mute">${esc(x.note)}</span>`:""}</div>`).join("")||'<span class="mute">Aucun</span>'}</td>
@@ -2379,7 +2382,7 @@ let dKind=null;
 function bareForm(){
   const b=db.bareme;
   openForm({title:"Paramètres du dossier",values:{requireDossier:b.requireDossier},fields:[
-    {k:"requireDossier",label:"Dossier validé obligatoire pour commander et demander un remboursement",type:"checkbox"}],
+    {k:"requireDossier",label:"Dossier validé obligatoire pour demander un remboursement (la boutique n’en exige jamais)",type:"checkbox"}],
     onSave(v){db.bareme.requireDossier=v.requireDossier;saveDb();render();toast("Paramètres enregistrés");return "";}});
 }
 function reviewForm(id,ok){
@@ -2429,8 +2432,8 @@ function vAdminCheques(){
   <tr><td>Par enfant à charge (jusqu’à ${cv.enfantMax})</td><td class="r num">+ ${money(cv.enfantEur)}</td><td class="r num">+ ${cv.enfant} points</td></tr>
   <tr><td>Prise en charge maximale</td><td></td><td class="r num">${cv.maxPct} %</td></tr></tbody></table></div>
   <p class="mute" style="font-size:13px">Exemple : C6, marié, 2 enfants de moins de 16 ans → 500 € de chèques-vacances, 90 % pris en charge, 50 € à payer. Le supplément enfant ne compte pas les enfants ayant atteint 16 ans dans l’année.</p></div>
-  <div class="table-wrap"><table><thead><tr><th>Salarié</th><th class="r">Droit</th><th class="r">CSE</th><th class="r">Reste à payer</th><th>Dossier</th><th>Choix</th><th></th></tr></thead><tbody>
-  ${offers.map(o=>{const u=byId(db.users,o.userId)||{},et=ETAT[o.dossier]||ETAT.incomplete;return `<tr><td><b>${esc(u.nom||"—")}</b><br><span class="mute">${esc(u.mat||"")}${droitsInfo(u).classif?" · "+esc(droitsInfo(u).classif):""}</span></td>
+  ${sbar("cq","cq","Rechercher un salarié (nom, matricule)")}<div class="table-wrap"><table><thead><tr><th>Salarié</th><th class="r">Droit</th><th class="r">CSE</th><th class="r">Reste à payer</th><th>Dossier</th><th>Choix</th><th></th></tr></thead><tbody>
+  ${offers.filter(o=>hitU(o.userId,ui.cq)).map(o=>{const u=byId(db.users,o.userId)||{},et=ETAT[o.dossier]||ETAT.incomplete;return `<tr><td><b>${esc(u.nom||"—")}</b><br><span class="mute">${esc(u.mat||"")}${droitsInfo(u).classif?" · "+esc(droitsInfo(u).classif):""}</span></td>
   <td class="r num">${o.total!=null?money(o.total):"—"}</td><td class="r num">${o.total!=null?money(o.charge)+' <span class="mute">('+o.pct+" %)</span>":"—"}</td><td class="r num"><b>${o.total!=null?money(o.payer):"—"}</b></td>
   <td><span class="pill ${et[0]}">${et[1]}</span></td><td>${cvpill(o.choix)}</td>
   <td class="actions">${o.choix==="wanted"?`<button class="link-btn" data-act="cv-done" data-id="${o.id}">Marquer remis</button>`:""}</td></tr>`;}).join("")||'<tr><td colspan="7" class="empty">Aucun salarié.</td></tr>'}</tbody></table></div>`;
@@ -2564,7 +2567,6 @@ const A={
   checkout(){
     if(cartBlocked().length){toast("Retirez d’abord les articles indisponibles");return;}
     const lines=cartLines();if(!lines.length)return;
-    if(needDossier(cur)){toast(NEED_MSG);return;}
     const o={id:uid(),ref:nextRef(),userId:cur.id,statut:"pending",date:new Date().toISOString(),lines};
     db.orders.push(o);saveDb();cart=[];saveCart();toast("Commande "+o.ref+" envoyée au CSE");go("commandes");
   },

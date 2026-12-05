@@ -569,6 +569,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(a.call("PUT", "/api/bareme", {**bar, "requireDossier": True})[0], 200)
         st, r = c.call("POST", "/api/refunds", {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 20})
         self.assertEqual(st, 409, r)
+        # la boutique n'exige jamais de justificatifs
+        st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})
+        self.assertEqual(st, 200, r)
         self.assertEqual(self.sal().call("PUT", "/api/bareme", bar)[0], 403)
         self.assertEqual(a.call("PUT", "/api/bareme", {**bar, "requireDossier": False})[0], 200)
         # correction par l'administrateur
