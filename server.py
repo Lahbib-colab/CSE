@@ -1886,9 +1886,13 @@ class Handler(BaseHTTPRequestHandler):
             (sha(token), now_iso())).fetchone()
 
 
+class CseServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 256  # file d'attente de connexions : absorbe les pics (valeur par défaut : 5)
+
+
 def make_server(host, port):
-    ThreadingHTTPServer.daemon_threads = True
-    return ThreadingHTTPServer((host, port), Handler)
+    return CseServer((host, port), Handler)
 
 
 def main():

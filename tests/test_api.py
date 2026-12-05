@@ -236,6 +236,28 @@ class ApiTests(unittest.TestCase):
         a.call("PUT", "/api/items/i_ugc1", {"stock": "ok"})
         a.call("PUT", "/api/items/i_ugc5", {"stock": "ok"})
 
+    def test_concurrent_orders(self):
+        import threading
+        a = self.admin()
+        for i in range(10):
+            a.call("POST", "/api/users", {"email": "cc%d@cse.test" % i, "nom": "Cc %d" % i, "mat": "EMP%d" % (3000 + i), "role": "salarie", "plafond": 0, "mustChange": False, "pw": "Concur12345"})
+        out, errs = [], []
+
+        def work(i):
+            try:
+                c = self.sal("cc%d@cse.test" % i, "Concur12345")
+                for _ in range(3):
+                    st, r = c.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})
+                    (out if st == 200 else errs).append(r.get("ref") if st == 200 else (st, r))
+            except Exception as e:  # pragma: no cover
+                errs.append(repr(e))
+        ts = [threading.Thread(target=work, args=(i,)) for i in range(10)]
+        [t.start() for t in ts]
+        [t.join() for t in ts]
+        self.assertEqual(errs, [])
+        self.assertEqual(len(out), 30)
+        self.assertEqual(len(set(out)), 30)  # aucun numéro de commande en double
+
     def test_admin_cannot_order(self):
         a = self.admin()
         self.assertEqual(a.call("POST", "/api/orders", {"lines": [{"itemId": "i_ugc1", "qte": 1}]})[0], 403)

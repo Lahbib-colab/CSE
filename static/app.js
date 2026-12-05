@@ -1152,14 +1152,17 @@ function showOrderDoc(id,kind){
   if(docCur&&docCur.url)URL.revokeObjectURL(docCur.url);
   const blob=orderDocPdf(o,kind),name=(kind==="facture"?"facture-":"bon-de-commande-")+o.ref+".pdf";
   docCur={blob,name,url:URL.createObjectURL(blob)};
-  openModal(`<h3 id="modal-title">${kind==="facture"?"Facture":"Bon de commande"} ${esc(o.ref)}</h3><iframe class="viewer" src="${esc(docCur.url)}" title="${esc(name)}"></iframe>
-  <div class="row-actions"><button class="btn red" data-act="doc-print">Imprimer</button><button class="btn ghost" data-act="doc-dl">Télécharger le PDF</button><button class="btn ghost" data-close>Fermer</button></div>
-  <p class="mute" style="font-size:13px;margin-top:8px">Si l’aperçu ne s’affiche pas (certains téléphones), utilisez « Télécharger le PDF ».</p>`);
+  const inline=navigator.pdfViewerEnabled!==false&&!/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||"");
+  openModal(`<h3 id="modal-title">${kind==="facture"?"Facture":"Bon de commande"} ${esc(o.ref)}</h3>${inline?`<iframe class="viewer" src="${esc(docCur.url)}" title="${esc(name)}"></iframe>`:`<div class="empty" style="padding:22px">L’aperçu n’est pas disponible sur cet appareil : ouvrez le PDF ou téléchargez-le, puis imprimez-le depuis votre lecteur PDF.</div>`}
+  <div class="row-actions"><button class="btn red" id="doc-print">Imprimer</button><button class="btn ghost" id="doc-dl">Télécharger le PDF</button><a class="btn ghost" href="${esc(docCur.url)}" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a><button class="btn ghost" data-close>Fermer</button></div>`);
+  const mp=document.getElementById("doc-print"),md=document.getElementById("doc-dl");
+  if(mp)mp.onclick=printOrderDoc;
+  if(md)md.onclick=()=>{if(docCur)saveFile(docCur.blob,docCur.name);};
 }
 function printOrderDoc(){
   if(!docCur)return;
   const f=document.querySelector("iframe.viewer");
-  try{f.contentWindow.focus();f.contentWindow.print();}catch(e){if(!window.open(docCur.url,"_blank"))saveFile(docCur.blob,docCur.name);}
+  try{if(!f)throw 0;f.contentWindow.focus();f.contentWindow.print();}catch(e){if(!window.open(docCur.url,"_blank")){saveFile(docCur.blob,docCur.name);toast("PDF téléchargé : ouvrez-le pour l’imprimer");}}
 }
 const docBtns=o=>!DOC_OK(o)?(o.statut==="pending"?'<span class="mute" style="font-size:13px">Bon de commande disponible après validation</span>':""):
   `<button class="btn small" data-act="doc-view" data-id="${o.id}" data-k="bon">Bon de commande (PDF)</button>`+(o.paid?` <button class="btn red small" data-act="doc-view" data-id="${o.id}" data-k="facture">Facture · PAYÉE</button>`:` <span class="pill">Paiement en attente</span>`);

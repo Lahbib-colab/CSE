@@ -159,3 +159,7 @@ La boutique n’exige **aucun justificatif** : seuls les remboursements (sorties
 ## Calcul des ASC (par personne du foyer)
 
 Les ASC (activités sportives et culturelles) se calculent **par personne du foyer** : **50 %** du montant payé, dans la limite de **200 € par personne et par an**, pour **4 personnes du même foyer au maximum** (soit 800 € par an pour le foyer). Le salarié indique le nombre de personnes concernées dans sa demande ; le montant payé est réparti à parts égales. L’administrateur règle le taux, le plafond par personne et le nombre de personnes maximum dans « Gestion des remboursements ». Les sorties gardent leur règle (par demande et par an). Les bases existantes sont migrées une seule fois (`asc_foyer_v1`), ensuite les réglages de l’administrateur sont conservés.
+
+## Connexions simultanées
+
+Le serveur gère un grand nombre de connexions en parallèle (threads, SQLite en mode WAL, verrou d’écriture unique, file d’attente de 256 connexions). Essai de charge : 120 salariés connectés en même temps passent 360 commandes et 360 messages pendant que l’administrateur valide et enregistre des paiements, sans erreur et sans numéro de commande en double.

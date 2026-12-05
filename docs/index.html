@@ -784,6 +784,7 @@ th.ac{width:310px}
 .alert-rup a{font-weight:600}
 .rup-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .order .alert-rup{margin:0 16px 14px}
+body:has(#modal:not([hidden])) .bot-fab{display:none}
 </style>
 </head>
 <body>
@@ -950,13 +951,24 @@ function applyCfg(){
 }
 /* Barème chèques-vacances 2026 (1-6 : 300 € / 90 %, 7-10 : 270 € / 85 %, 11-18 : 60 € / 60 %) appliqué une seule fois aux données existantes. */
 function cvMigrate(){if(db.cv&&!db.cv.b3){db.cv.tiers=defCv().tiers;db.cv.b3=1;}const a=db.refundRules&&db.refundRules.sport;if(a&&!a.pp1)Object.assign(a,{taux:50,plafond:0,annuel:200,parPersonne:true,maxPers:4,pp1:1});}
+function dedupRefs(){
+  if(!cur||cur.role==="admin")return;let ch=false;
+  [["orders",nextRef,"date"],["refunds",nextRmbRef,"created"]].forEach(([k,fn,dk])=>{
+    const list=db[k]||[];
+    list.filter(x=>x.userId===cur.id).forEach(x=>{
+      const dup=list.some(y=>y!==x&&y.ref===x.ref&&((y[dk]||"")<(x[dk]||"")||((y[dk]||"")===(x[dk]||"")&&y.id<x.id)));
+      if(dup){x.ref=fn();ch=true;}
+    });
+  });
+  if(ch)saveDb();
+}
 function liveRender(){
   if(!liveOn||!cur||rafP)return;
   rafP=requestAnimationFrame(()=>{
     rafP=0;
     const u=db.users.find(x=>x.id===cur.id);
     if(!u||!u.actif){logout();toast("Votre session a pris fin : compte introuvable ou désactivé.");return;}
-    cur=u;renderChrome();refresh();
+    cur=u;dedupRefs();renderChrome();refresh();
     if(u.mustChange&&!forced&&$("modal").hidden)forcePassword();
   });
 }
@@ -2278,14 +2290,17 @@ function showOrderDoc(id,kind){
   if(docCur&&docCur.url)URL.revokeObjectURL(docCur.url);
   const blob=orderDocPdf(o,kind),name=(kind==="facture"?"facture-":"bon-de-commande-")+o.ref+".pdf";
   docCur={blob,name,url:URL.createObjectURL(blob)};
-  openModal(`<h3 id="modal-title">${kind==="facture"?"Facture":"Bon de commande"} ${esc(o.ref)}</h3><iframe class="viewer" src="${esc(docCur.url)}" title="${esc(name)}"></iframe>
-  <div class="row-actions"><button class="btn red" data-act="doc-print">Imprimer</button><button class="btn ghost" data-act="doc-dl">Télécharger le PDF</button><button class="btn ghost" data-close>Fermer</button></div>
-  <p class="mute" style="font-size:13px;margin-top:8px">Si l’aperçu ne s’affiche pas (certains téléphones), utilisez « Télécharger le PDF ».</p>`);
+  const inline=navigator.pdfViewerEnabled!==false&&!/iPhone|iPad|iPod|Android/i.test(navigator.userAgent||"");
+  openModal(`<h3 id="modal-title">${kind==="facture"?"Facture":"Bon de commande"} ${esc(o.ref)}</h3>${inline?`<iframe class="viewer" src="${esc(docCur.url)}" title="${esc(name)}"></iframe>`:`<div class="empty" style="padding:22px">L’aperçu n’est pas disponible sur cet appareil : ouvrez le PDF ou téléchargez-le, puis imprimez-le depuis votre lecteur PDF.</div>`}
+  <div class="row-actions"><button class="btn red" id="doc-print">Imprimer</button><button class="btn ghost" id="doc-dl">Télécharger le PDF</button><a class="btn ghost" href="${esc(docCur.url)}" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a><button class="btn ghost" data-close>Fermer</button></div>`);
+  const mp=document.getElementById("doc-print"),md=document.getElementById("doc-dl");
+  if(mp)mp.onclick=printOrderDoc;
+  if(md)md.onclick=()=>{if(docCur)saveFile(docCur.blob,docCur.name);};
 }
 function printOrderDoc(){
   if(!docCur)return;
   const f=document.querySelector("iframe.viewer");
-  try{f.contentWindow.focus();f.contentWindow.print();}catch(e){if(!window.open(docCur.url,"_blank"))saveFile(docCur.blob,docCur.name);}
+  try{if(!f)throw 0;f.contentWindow.focus();f.contentWindow.print();}catch(e){if(!window.open(docCur.url,"_blank")){saveFile(docCur.blob,docCur.name);toast("PDF téléchargé : ouvrez-le pour l’imprimer");}}
 }
 const docBtns=o=>!DOC_OK(o)?(o.statut==="pending"?'<span class="mute" style="font-size:13px">Bon de commande disponible après validation</span>':""):
   `<button class="btn small" data-act="doc-view" data-id="${o.id}" data-k="bon">Bon de commande (PDF)</button>`+(o.paid?` <button class="btn red small" data-act="doc-view" data-id="${o.id}" data-k="facture">Facture · PAYÉE</button>`:` <span class="pill">Paiement en attente</span>`);
