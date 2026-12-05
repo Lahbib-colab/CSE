@@ -173,3 +173,7 @@ Tous les comptes, commandes, remboursements et justificatifs sont dans **un seul
 3. Relancez : les nouvelles colonnes sont ajoutées automatiquement à la base, sans perte de données.
 
 Pour être à l’abri de toute erreur de manipulation, placez la base **hors du dossier du site** : définissez `CSE_DB=/chemin/stable/cse.sqlite3` (ou, avec Docker, montez un volume `-v cse-data:/data`). Les identifiants administrateur initiaux (`CSE_ADMIN_EMAIL` / `CSE_ADMIN_PASSWORD`) ne servent qu’à la première création.
+
+## Montant d'un remboursement
+
+Le salarié ne saisit **aucun montant** : il indique la référence de son justificatif et/ou le joint. L’administrateur relève le **montant payé** sur le justificatif dans « Traiter » ; si le « montant accordé » est laissé vide, le taux et les plafonds de la règle (ASC par personne du foyer comprises) sont appliqués automatiquement.

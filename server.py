@@ -1409,7 +1409,8 @@ def create_refund(ctx):
     rtype = v_str(b, "type", "Type de dépense", 10, True)
     titre = v_str(b, "titre", "Intitulé", 120, True)
     d = v_date(b, "date", "Date de l’activité")
-    montant = cents(v_num(b, "montant", "Montant payé", 0.01, 100000))
+    mp = v_num(b, "montant", "Montant payé", 0.01, 100000, required=False)
+    montant = cents(mp) if mp is not None else 0  # le montant est établi par le CSE d’après le justificatif
     justif = v_str(b, "justif", "Référence du justificatif", 80)
     note = v_str(b, "note", "Précisions", 500)
     pers = b.get("personnes", 1)
@@ -1434,7 +1435,7 @@ def create_refund(ctx):
                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (rid, ref, u["id"], rtype, titre, d, montant, justif, note, "pending", 0, "", now_iso(), None, pers))
         cap = refund_cap_c(conn, u["id"], rtype, montant, date.today().year, rid, pers)
         est = min(int(montant * rule["taux"] / 100), cap)
-    return {"id": rid, "ref": ref, "estimation": euros(est)}
+    return {"id": rid, "ref": ref, "estimation": euros(est) if montant > 0 else None}
 
 
 def upload_image(ctx, kind, oid):
@@ -1582,15 +1583,26 @@ def process_refund(ctx, rid):
         raise ApiError(400, "Décision inconnue.")
     reponse = v_str(b, "reponse", "Message", 500)
     ok = st in ("approved", "paid")
-    accorde = cents(v_num(b, "accorde", "Montant accordé", 0, 100000, required=ok)) if ok else 0
+    mont = v_num(b, "montant", "Montant payé", 0.01, 100000, required=False)
+    acc_in = v_num(b, "accorde", "Montant accordé", 0, 100000, required=False) if ok else None
     with tx(ctx.conn) as conn:
         r = conn.execute("SELECT * FROM refunds WHERE id=?", (rid,)).fetchone()
         if not r:
             raise ApiError(404, "Demande introuvable.")
-        cap = refund_cap_c(conn, r["user_id"], r["type"], r["montant_c"], r["created"][:4], rid, r["personnes"])
-        if ok and accorde > cap:
-            raise ApiError(409, "Le montant accordé dépasse le plafond applicable (%.2f €)." % (cap / 100))
-        conn.execute("UPDATE refunds SET statut=?, accorde_c=?, reponse=?, processed=? WHERE id=?", (st, accorde, reponse, now_iso(), rid))
+        montant_c = cents(mont) if mont is not None else r["montant_c"]
+        accorde = 0
+        if ok:
+            if montant_c <= 0:
+                raise ApiError(400, "Indiquez le montant payé d’après le justificatif.")
+            rule = conn.execute("SELECT * FROM refund_rules WHERE type=?", (r["type"],)).fetchone()
+            cap = refund_cap_c(conn, r["user_id"], r["type"], montant_c, r["created"][:4], rid, r["personnes"])
+            if acc_in is None:  # calcul automatique : taux de la règle, dans la limite du plafond
+                accorde = min(int(montant_c * rule["taux"] / 100), cap)
+            else:
+                accorde = cents(acc_in)
+                if accorde > cap:
+                    raise ApiError(409, "Le montant accordé dépasse le plafond applicable (%.2f €)." % (cap / 100))
+        conn.execute("UPDATE refunds SET montant_c=?, statut=?, accorde_c=?, reponse=?, processed=? WHERE id=?", (montant_c, st, accorde, reponse, now_iso(), rid))
     return {"ok": True}
 
 

@@ -357,6 +357,26 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((rules["sport"]["parPersonne"], rules["sport"]["maxPers"], rules["sport"]["annuel"]), (True, 4, 200.0))
         self.assertFalse(rules["sortie"]["parPersonne"])
 
+    def test_refund_amount_set_by_admin(self):
+        a = self.admin()
+        c = self.sal()
+        # le salarié n'indique pas le montant : il sera établi par le CSE d'après le justificatif
+        st, r = c.call("POST", "/api/refunds", {"type": "sortie", "titre": "Musée", "date": "2026-01-10", "justif": "J-1"})
+        self.assertEqual(st, 200, r)
+        self.assertIsNone(r["estimation"])
+        rid = r["id"]
+        # impossible d'accorder sans montant payé
+        self.assertEqual(a.call("PUT", "/api/refunds/" + rid, {"statut": "approved"})[0], 400)
+        # l'administrateur saisit le montant : l'accordé est calculé (50 % de 60 = 30, plafond 40)
+        self.assertEqual(a.call("PUT", "/api/refunds/" + rid, {"statut": "approved", "montant": 60})[0], 200)
+        mine = [x for x in c.call("GET", "/api/bootstrap")[1]["db"]["refunds"] if x["id"] == rid][0]
+        self.assertEqual((mine["montant"], mine["accorde"]), (60.0, 30.0))
+        # montant élevé : plafonné automatiquement
+        st, r = c.call("POST", "/api/refunds", {"type": "sortie", "titre": "Parc", "date": "2026-01-11", "justif": "J-2"})
+        self.assertEqual(a.call("PUT", "/api/refunds/" + r["id"], {"statut": "approved", "montant": 400})[0], 200)
+        mine = [x for x in c.call("GET", "/api/bootstrap")[1]["db"]["refunds"] if x["id"] == r["id"]][0]
+        self.assertEqual(mine["accorde"], 40.0)
+
     def test_refund_validation(self):
         c = self.sal()
         base = {"type": "sortie", "titre": "Cinéma", "date": "2026-01-10", "montant": 20, "justif": "T-1"}
