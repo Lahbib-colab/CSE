@@ -834,6 +834,35 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(other.call("POST", "/api/messages", {"sujet": "s4", "texte": "t"})[0], 200)
         self.assertEqual(other.call("POST", "/api/messages", {"sujet": "s5", "texte": "t"})[0], 409)
 
+    def test_messages_conversation(self):
+        a, c = self.admin(), self.sal()
+        other = self.sal("mehdi.benali@cse.test", "Mehdi2026!")
+        st, r = c.call("POST", "/api/messages", {"sujet": "Chèques", "texte": "Bonjour"})
+        self.assertEqual(st, 200)
+        mid = r["id"]
+        # un autre salarié ne peut ni lire, ni écrire, ni marquer lu
+        self.assertEqual(other.call("POST", "/api/messages/%s/reply" % mid, {"texte": "x"})[0], 404)
+        self.assertEqual(other.call("POST", "/api/messages/%s/read" % mid)[0], 404)
+        self.assertNotIn(mid, [x["id"] for x in other.call("GET", "/api/messages")[1]])
+        self.assertEqual(c.call("POST", "/api/messages/%s/reply" % mid, {"texte": "  "})[0], 400)
+        # l'admin répond : conversation traitée, message non lu côté salarié
+        self.assertEqual(a.call("POST", "/api/messages/%s/reply" % mid, {"texte": "Bonjour, dites-moi tout"})[0], 200)
+        find = lambda cl: next(x for x in cl.call("GET", "/api/messages")[1] if x["id"] == mid)
+        m = find(c)
+        self.assertEqual([(x["role"], x["lu"]) for x in m["fil"]], [("salarie", False), ("admin", False)])
+        self.assertEqual(m["statut"], "done")
+        self.assertEqual(c.call("POST", "/api/messages/%s/read" % mid)[0], 200)
+        m = find(c)
+        self.assertEqual([(x["role"], x["lu"]) for x in m["fil"]], [("salarie", False), ("admin", True)])
+        # le salarié relance : la conversation repasse « à traiter »
+        self.assertEqual(c.call("POST", "/api/messages/%s/reply" % mid, {"texte": "Merci, voici ma question"})[0], 200)
+        m = find(a)
+        self.assertEqual((m["statut"], len(m["fil"])), ("new", 3))
+        self.assertEqual(a.call("POST", "/api/messages/%s/read" % mid)[0], 200)
+        m = next(x for x in c.call("GET", "/api/bootstrap")[1]["db"]["messages"] if x["id"] == mid)
+        self.assertEqual([x["lu"] for x in m["fil"] if x["role"] == "salarie"], [True, True])
+        self.assertEqual(a.call("POST", "/api/messages/ffffffffffff/reply", {"texte": "x"})[0], 404)
+
     def test_site_logo(self):
         a, c = self.admin(), self.sal()
         png = b"\x89PNG\r\n\x1a\n" + b"1" * 64

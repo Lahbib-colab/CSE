@@ -185,3 +185,8 @@ Le salarié peut annuler une demande **en attente** ou **acceptée mais pas enco
 ## Commande payée = remise au salarié
 
 Quand l’administrateur marque une commande « Payée », elle passe automatiquement à « Remise » et devient **définitive** : ni changement de statut, ni annulation, ni retrait du paiement (serveur : réponse 409 ; liste des commandes : statut verrouillé).
+
+## Messagerie (conversations salarié ↔ CSE)
+
+Chaque message envoyé depuis l'assistant ou depuis « Messagerie » ouvre une conversation. Salarié et administrateur échangent autant de messages que nécessaire (bulles, heure, mention « Lu »). Une réponse de l'admin passe la conversation à « Traité », une relance du salarié la remet « À répondre ». Badges de messages non lus dans le menu, rafraîchissement automatique toutes les 5 s sur la page, réponses rapides côté admin, recherche par nom/sujet. Les anciens messages sont migrés automatiquement.
+API : `GET /api/messages`, `POST /api/messages/<id>/reply`, `POST /api/messages/<id>/read`.

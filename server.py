@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY, ref TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   sujet TEXT NOT NULL, texte TEXT NOT NULL, statut TEXT NOT NULL DEFAULT 'new', reponse TEXT NOT NULL DEFAULT '',
   created TEXT NOT NULL, answered TEXT);
+CREATE TABLE IF NOT EXISTS chat_msgs (
+  id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, author_id TEXT NOT NULL,
+  role TEXT NOT NULL, texte TEXT NOT NULL, created TEXT NOT NULL, lu INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS idx_chat_thread ON chat_msgs(thread_id, created);
 CREATE TABLE IF NOT EXISTS images (
   id TEXT PRIMARY KEY, kind TEXT NOT NULL, owner_id TEXT NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL, created TEXT NOT NULL,
   UNIQUE(kind, owner_id));
@@ -287,6 +291,16 @@ def init_db():
     if "par_personne" not in rrcols:
         conn.execute("ALTER TABLE refund_rules ADD COLUMN par_personne INTEGER NOT NULL DEFAULT 0")
         conn.execute("ALTER TABLE refund_rules ADD COLUMN max_pers INTEGER NOT NULL DEFAULT 1")
+    if not conn.execute("SELECT 1 FROM meta WHERE key='chat_v1'").fetchone():
+        for m in conn.execute("SELECT * FROM messages ORDER BY created").fetchall():
+            if conn.execute("SELECT 1 FROM chat_msgs WHERE thread_id=?", (m["id"],)).fetchone():
+                continue
+            conn.execute("INSERT INTO chat_msgs(id,thread_id,author_id,role,texte,created,lu) VALUES (?,?,?,'salarie',?,?,1)",
+                         (new_id(), m["id"], m["user_id"], m["texte"], m["created"]))
+            if m["reponse"]:
+                conn.execute("INSERT INTO chat_msgs(id,thread_id,author_id,role,texte,created,lu) VALUES (?,?,'','admin',?,?,1)",
+                             (new_id(), m["id"], m["reponse"], m["answered"] or m["created"]))
+        conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES ('chat_v1','1')")
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
     if "must_change" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0")
@@ -842,7 +856,7 @@ def bootstrap(ctx):
     d["events"] = [{"id": r["id"], "titre": r["titre"], "date": r["date"], "lieu": r["lieu"], "texte": r["texte"]} for r in conn.execute("SELECT * FROM events ORDER BY seq")]
     d["docs"] = [{"id": r["id"], "titre": r["titre"], "desc": r["descr"], "url": r["url"]} for r in conn.execute("SELECT * FROM docs ORDER BY seq")]
     d["site"] = site_out(conn)
-    d["messages"] = [msg_out(r) for r in conn.execute("SELECT * FROM messages" + ("" if admin else " WHERE user_id=?") + " ORDER BY created DESC LIMIT 200", () if admin else (u["id"],))]
+    d["messages"] = messages_list(conn, u, admin)
     d["refundRules"] = rules_out(conn)
     cv = load_cv(conn)
     d["cv"] = cv_out(cv)
@@ -923,9 +937,58 @@ def used_budget_c(conn, user_id, year):
         "WHERE o.user_id=? AND o.statut!='cancelled' AND o.year=?", (user_id, year)).fetchone()[0]
 
 
-def msg_out(r):
+def msg_out(r, fil=None):
     return {"id": r["id"], "ref": r["ref"], "userId": r["user_id"], "sujet": r["sujet"], "texte": r["texte"], "statut": r["statut"],
-            "reponse": r["reponse"], "created": r["created"], "answered": r["answered"]}
+            "reponse": r["reponse"], "created": r["created"], "answered": r["answered"], "fil": fil or []}
+
+
+def messages_list(conn, user, admin):
+    rows = conn.execute("SELECT * FROM messages" + ("" if admin else " WHERE user_id=?") + " ORDER BY created DESC LIMIT 200",
+                        () if admin else (user["id"],)).fetchall()
+    ids = [r["id"] for r in rows]
+    fils = {}
+    for i in range(0, len(ids), 500):
+        part = ids[i:i + 500]
+        for c in conn.execute("SELECT * FROM chat_msgs WHERE thread_id IN (%s) ORDER BY created, rowid" % ",".join("?" * len(part)), part):
+            fils.setdefault(c["thread_id"], []).append({"id": c["id"], "role": c["role"], "texte": c["texte"], "created": c["created"], "lu": bool(c["lu"])})
+    return [msg_out(r, fils.get(r["id"], [])) for r in rows]
+
+
+def list_messages(ctx):
+    return messages_list(ctx.conn, ctx.user, ctx.user["role"] == "admin")
+
+
+def reply_message(ctx, mid):
+    """Nouveau message dans une conversation : le salarié (sa conversation) ou l'admin."""
+    u = ctx.user
+    admin = u["role"] == "admin"
+    texte = v_str(ctx.body, "texte", "Message", 1000, True)
+    with tx(ctx.conn) as conn:
+        m = conn.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
+        if not m or (not admin and m["user_id"] != u["id"]):
+            raise ApiError(404, "Conversation introuvable.")
+        if conn.execute("SELECT COUNT(*) FROM chat_msgs WHERE thread_id=?", (mid,)).fetchone()[0] >= 300:
+            raise ApiError(409, "Cette conversation est trop longue : ouvrez-en une nouvelle.")
+        cid, ts = new_id(), now_iso()
+        conn.execute("INSERT INTO chat_msgs(id,thread_id,author_id,role,texte,created,lu) VALUES (?,?,?,?,?,?,0)",
+                     (cid, mid, u["id"], "admin" if admin else "salarie", texte, ts))
+        if admin:
+            conn.execute("UPDATE messages SET statut='done', reponse=?, answered=? WHERE id=?", (texte, ts, mid))
+        else:
+            conn.execute("UPDATE messages SET statut='new', answered=NULL WHERE id=?", (mid,))
+    return {"id": cid, "created": ts}
+
+
+def read_message(ctx, mid):
+    """Marque comme lus les messages de l'autre partie."""
+    u = ctx.user
+    admin = u["role"] == "admin"
+    with tx(ctx.conn) as conn:
+        m = conn.execute("SELECT user_id FROM messages WHERE id=?", (mid,)).fetchone()
+        if not m or (not admin and m["user_id"] != u["id"]):
+            raise ApiError(404, "Conversation introuvable.")
+        conn.execute("UPDATE chat_msgs SET lu=1 WHERE thread_id=? AND role=? AND lu=0", (mid, "salarie" if admin else "admin"))
+    return {"ok": True}
 
 
 def create_message(ctx):
@@ -941,6 +1004,8 @@ def create_message(ctx):
         mid, ref = new_id(), next_ref(conn, "messages", "MSG")
         conn.execute("INSERT INTO messages(id,ref,user_id,sujet,texte,statut,reponse,created,answered) VALUES (?,?,?,?,?,'new','',?,NULL)",
                      (mid, ref, u["id"], sujet, texte, now_iso()))
+        conn.execute("INSERT INTO chat_msgs(id,thread_id,author_id,role,texte,created,lu) VALUES (?,?,?,'salarie',?,?,0)",
+                     (new_id(), mid, u["id"], texte, now_iso()))
     return {"id": mid, "ref": ref}
 
 
@@ -953,7 +1018,11 @@ def answer_message(ctx, mid):
     with tx(ctx.conn) as conn:
         if not conn.execute("SELECT 1 FROM messages WHERE id=?", (mid,)).fetchone():
             raise ApiError(404, "Message introuvable.")
+        old = conn.execute("SELECT reponse FROM messages WHERE id=?", (mid,)).fetchone()["reponse"]
         conn.execute("UPDATE messages SET statut=?, reponse=?, answered=? WHERE id=?", (st, reponse, now_iso() if st == "done" else None, mid))
+        if reponse and reponse != old:
+            conn.execute("INSERT INTO chat_msgs(id,thread_id,author_id,role,texte,created,lu) VALUES (?,?,?,'admin',?,?,0)",
+                         (new_id(), mid, ctx.user["id"], reponse, now_iso()))
     return {"ok": True}
 
 
@@ -1686,6 +1755,9 @@ route("PUT", r"/api/bareme", put_bareme, "admin")
 route("POST", r"/api/refunds", create_refund, "user")
 route("POST", r"/api/messages", create_message, "user")
 route("PUT", r"/api/messages/([0-9a-f]+)", answer_message, "admin")
+route("GET", r"/api/messages", list_messages, "user")
+route("POST", r"/api/messages/([0-9a-f]+)/reply", reply_message, "user")
+route("POST", r"/api/messages/([0-9a-f]+)/read", read_message, "user")
 route("POST", r"/api/refunds/([0-9a-f]+)/cancel", cancel_refund, "user")
 route("POST", r"/api/refunds/([0-9a-f]+)/files", upload_file, "user")
 route("GET", r"/api/files/([0-9a-f]+)", get_file, "user")
